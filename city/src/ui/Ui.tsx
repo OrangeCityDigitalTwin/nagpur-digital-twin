@@ -1,0 +1,399 @@
+/**
+ * The city interface: panel with three tabs, top-right controls, info cards,
+ * loading view, about dialog and the always-visible credit corner.
+ */
+import { useEffect, useRef, useState } from 'react'
+import * as THREE from 'three'
+import type { Layer, Picked, Spot, Trip, ViewMode, Weather, World, Transit } from '../contract'
+import { Loading } from './Loading'
+import { TopBar } from './TopBar'
+import { Panel, type Tab } from './Panel'
+import { TripPlanner } from './TripPlanner'
+import { StationsTab } from './StationsTab'
+import { CityTab } from './CityTab'
+import { TicketSection } from './TicketSection'
+import { InfoCard } from './InfoCard'
+import type { CityData } from './stand-in/data'
+import { cityData } from './stand-in/data'
+import { loadTickets, saveTickets, loadMarket, saveMarket, marketPrice, type Ticket, type MarketOffer } from './lib/store'
+import { ticketCode } from './lib/qr'
+import { timeHM } from './lib/format'
+
+const ALL_LAYERS: Layer[] = ['buildings', 'roads', 'metro', 'water', 'parks', 'trees', 'traffic', 'people', 'labels']
+
+function newId(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+// midnight UTC of today: sim time is an epoch ms, and Nagpur minutes are shown as UTC+5:30
+function utcMidnightMs(): number {
+  const d = new Date()
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())
+}
+
+interface Props {
+  world: World
+  transit: Transit
+}
+
+export function Ui({ world, transit }: Props) {
+  const [ready, setReady] = useState(false)
+  const [data, setData] = useState<CityData | null>(null)
+  const [tab, setTab] = useState<Tab>('trip')
+  const [sheetExpanded, setSheetExpanded] = useState(false)
+  const [isPhone, setIsPhone] = useState(() => window.matchMedia('(max-width: 767px)').matches)
+  const [mode, setMode] = useState<ViewMode>('orbit')
+  const [inCab, setInCab] = useState(false)
+  const [weather, setWeather] = useState<Weather>('clear')
+  const [layers, setLayers] = useState<Record<Layer, boolean>>(() => Object.fromEntries(ALL_LAYERS.map((l) => [l, true])) as Record<Layer, boolean>)
+  const [simNow, setSimNow] = useState(() => world.clock.now())
+  const [speed, setSpeed] = useState(1)
+  const [heading, setHeading] = useState(0)
+  const [trainsRunning, setTrainsRunning] = useState(0)
+  const [picked, setPicked] = useState<Picked | undefined>(undefined)
+  const [pickTarget, setPickTarget] = useState<'from' | 'to' | null>(null)
+  const pickTargetRef = useRef(pickTarget)
+  pickTargetRef.current = pickTarget
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [fromPick, setFromPick] = useState<Spot | null>(null)
+  const [toPick, setToPick] = useState<Spot | null>(null)
+  const [trips, setTrips] = useState<Trip[] | null>(null)
+  const [tickets, setTickets] = useState<Ticket[]>(() => loadTickets())
+  const [offers, setOffers] = useState<MarketOffer[]>(() => loadMarket())
+  const [gateFor, setGateFor] = useState<string | null>(null)
+  const [about, setAbout] = useState(false)
+
+  // loading
+  useEffect(() => {
+    let live = true
+    void Promise.all([world.ready, transit.ready]).then(() => {
+      if (live) setReady(true)
+    })
+    return () => { live = false }
+  }, [world, transit])
+
+  useEffect(() => {
+    let live = true
+    void cityData().then((d) => { if (live) setData(d) })
+    return () => { live = false }
+  }, [])
+
+  // one-second tick: clock, heading, trains running
+  useEffect(() => {
+    function tick(): void {
+      setSimNow(world.clock.now())
+      const dir = new THREE.Vector3()
+      world.camera.getWorldDirection(dir)
+      setHeading(Math.atan2(dir.x, -dir.z))
+      setTrainsRunning(transit.trains().length)
+    }
+    tick()
+    const id = window.setInterval(tick, 1000)
+    return () => window.clearInterval(id)
+  }, [world, transit])
+
+  // picking
+  useEffect(() => {
+    return world.onPick((p) => {
+      setPicked(p)
+      const target = pickTargetRef.current
+      if (target && p) {
+        if (target === 'from') { setFromPick(p.at); setFrom('') } else { setToPick(p.at); setTo('') }
+        setPickTarget(null)
+      }
+    })
+  }, [world])
+
+  // phone layout
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)')
+    const onChange = (): void => setIsPhone(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  // URL parameters: ?q=low ?at=HH:MM ?mode= ?x= ?z=
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search)
+    if (q.get('q') === 'low') world.setQuality('low')
+    const m = q.get('mode')
+    if (m === 'orbit' || m === 'fly' || m === 'walk' || m === 'ride' || m === 'tour') {
+      setMode(m)
+      world.setMode(m)
+    }
+    const at = q.get('at') ?? q.get('t')
+    if (at && /^\d{1,2}:\d{2}$/.test(at)) {
+      const [h, min] = at.split(':').map(Number)
+      world.clock.set(utcMidnightMs() + (h * 60 + min - 330) * 60_000)
+    }
+    const x = q.get('x')
+    const z = q.get('z')
+    if (x !== null && z !== null && !Number.isNaN(Number(x)) && !Number.isNaN(Number(z))) {
+      void world.ready.then(() => world.flyTo({ x: Number(x), z: Number(z) }, { seconds: 0.01 }))
+    }
+  }, [world])
+
+  // keyboard: t/s/c tabs, / search, Esc close, +/- zoom
+  useEffect(() => {
+    function onKey(e: KeyboardEvent): void {
+      const el = e.target as HTMLElement | null
+      const tag = el?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        if (e.key === 'Escape') el?.blur()
+        return
+      }
+      if (e.key === 't') setTab('trip')
+      else if (e.key === 's') { setTab('stations'); window.requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input[aria-label="Search stations in English or Marathi"]')?.focus()) }
+      else if (e.key === 'c') setTab('city')
+      else if (e.key === '/') { e.preventDefault(); setTab('stations'); window.requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input[aria-label="Search stations in English or Marathi"]')?.focus()) }
+      else if (e.key === 'Escape') { setPicked(undefined); setAbout(false); setSheetExpanded(false) }
+      else if (e.key === '+' || e.key === '=') zoom(-240)
+      else if (e.key === '-') zoom(240)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  function zoom(delta: number): void {
+    document.getElementById('scene-canvas')?.dispatchEvent(new WheelEvent('wheel', { deltaY: delta, bubbles: true, cancelable: true }))
+  }
+
+  function groundTarget(): Spot {
+    const p = world.camera.position
+    const dir = new THREE.Vector3()
+    world.camera.getWorldDirection(dir)
+    if (dir.y < -0.02) {
+      const t = -p.y / dir.y
+      return { x: p.x + dir.x * t, z: p.z + dir.z * t }
+    }
+    return { x: p.x, z: p.z }
+  }
+
+  function shareUrl(): string {
+    const out = new URLSearchParams()
+    const t = groundTarget()
+    out.set('x', String(Math.round(t.x)))
+    out.set('z', String(Math.round(t.z)))
+    out.set('at', timeHM(simNow))
+    out.set('mode', mode)
+    if (new URLSearchParams(window.location.search).get('q') === 'low') out.set('q', 'low')
+    return `${window.location.origin}${window.location.pathname}?${out.toString()}`
+  }
+
+  function buyTicket(trip: Trip): void {
+    const id = newId()
+    const t: Ticket = {
+      id,
+      code: ticketCode(id, Date.now()),
+      fromName: trip.legs.length ? trip.legs[0].from.name : 'Walk',
+      toName: trip.legs.length ? trip.legs[trip.legs.length - 1].to.name : 'Walk',
+      line: trip.legs.length ? trip.legs[0].line : '',
+      fare: trip.fare,
+      boughtAt: simNow,
+      used: false,
+    }
+    const next = [...tickets, t]
+    setTickets(next)
+    saveTickets(next)
+  }
+
+  function sellTicket(t: Ticket): void {
+    const offer: MarketOffer = {
+      id: newId(),
+      code: t.code,
+      fromName: t.fromName,
+      toName: t.toName,
+      line: t.line,
+      fare: t.fare,
+      price: marketPrice(t.fare, simNow),
+      seller: 'You',
+      listedAt: simNow,
+    }
+    const nextOffers = [...offers, offer]
+    const nextTickets = tickets.filter((x) => x.id !== t.id)
+    setOffers(nextOffers)
+    setTickets(nextTickets)
+    saveMarket(nextOffers)
+    saveTickets(nextTickets)
+  }
+
+  function buyOffer(o: MarketOffer): void {
+    const nextOffers = offers.filter((x) => x.id !== o.id)
+    const id = newId()
+    const t: Ticket = {
+      id,
+      code: ticketCode(id, Date.now()),
+      fromName: o.fromName,
+      toName: o.toName,
+      line: o.line,
+      fare: o.fare,
+      boughtAt: simNow,
+      used: false,
+    }
+    const nextTickets = [...tickets, t]
+    setOffers(nextOffers)
+    setTickets(nextTickets)
+    saveMarket(nextOffers)
+    saveTickets(nextTickets)
+  }
+
+  function gateTicket(t: Ticket): void {
+    setGateFor(t.id)
+    window.setTimeout(() => {
+      setTickets((prev) => {
+        const next = prev.map((x) => (x.id === t.id ? { ...x, used: true } : x))
+        saveTickets(next)
+        return next
+      })
+      setGateFor(null)
+    }, 2700)
+  }
+
+  async function seeTrip(trip: Trip): Promise<void> {
+    world.setMode('orbit')
+    setMode('orbit')
+    setInCab(false)
+    for (const leg of trip.legs) {
+      await world.flyTo(leg.from.at, { distance: 260, pitch: 0.32, seconds: 1.4 })
+      await world.flyTo(leg.to.at, { distance: 320, pitch: 0.3, seconds: Math.min(3.5, 1 + leg.stops * 0.4) })
+    }
+    if (!trip.legs.length) await world.flyTo({ x: 0, z: 0 }, { distance: 420, seconds: 1 })
+  }
+
+  if (!ready) return <Loading progress={null} />
+
+  return (
+    <>
+      <TopBar
+        simNow={simNow}
+        heading={heading}
+        speed={speed}
+        mode={mode}
+        inCab={inCab}
+        weather={weather}
+        layers={layers}
+        trainsRunning={trainsRunning}
+        shareUrl={shareUrl()}
+        onTime={(min) => {
+          world.clock.set(utcMidnightMs() + (min - 330) * 60_000)
+          setSimNow(world.clock.now())
+        }}
+        onSpeed={(n) => { world.clock.speed = n; setSpeed(n) }}
+        onLive={() => { world.clock.live(); setSpeed(1); setSimNow(world.clock.now()) }}
+        onMode={(m) => {
+          const next = m === mode ? 'orbit' : m
+          setMode(next)
+          setInCab(false)
+          world.setMode(next)
+        }}
+        onCab={(on) => {
+          setInCab(on)
+          const running = transit.trains()
+          if (on && running.length > 0) world.follow(running[0].object, { cab: true })
+          else if (!on) world.setMode('ride')
+        }}
+        onWeather={(w) => { setWeather(w); world.setWeather(w) }}
+        onLayer={(l, on) => {
+          const next = { ...layers, [l]: on }
+          setLayers(next)
+          world.setLayer(l, on)
+        }}
+        onLocate={() => { void world.flyTo({ x: 0, z: 0 }, { distance: 520, pitch: 0.3, seconds: 1.2 }) }}
+        onZoom={zoom}
+        onFullscreen={() => {
+          if (document.fullscreenElement) void document.exitFullscreen()
+          else void document.documentElement.requestFullscreen()
+        }}
+        onNorth={() => {
+          const t = groundTarget()
+          void world.flyTo(t, { heading: 0, seconds: 0.5 })
+        }}
+        onAbout={() => setAbout(true)}
+      />
+
+      <Panel tab={tab} onTab={setTab} expanded={sheetExpanded} onExpanded={setSheetExpanded} isPhone={isPhone}>
+        {tab === 'trip' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <TripPlanner
+              stations={transit.stations}
+              places={data ? data.places : []}
+              simNow={simNow}
+              from={from}
+              to={to}
+              fromPick={fromPick}
+              toPick={toPick}
+              onFrom={setFrom}
+              onTo={setTo}
+              onFromPick={(s) => { setFromPick(s); if (s) setFrom('') }}
+              onToPick={(s) => { setToPick(s); if (s) setTo('') }}
+              pickTarget={pickTarget}
+              onPickTarget={setPickTarget}
+              trips={trips}
+              onPlan={(f, t, at) => setTrips(transit.plan(f, t, at))}
+              onSee={(trip) => { void seeTrip(trip) }}
+              onBuy={buyTicket}
+            />
+            <div style={{ borderTop: '1px solid var(--c-border)', paddingTop: 12 }}>
+              <TicketSection tickets={tickets} offers={offers} simNow={simNow} gateFor={gateFor} onSell={sellTicket} onBuyOffer={buyOffer} onGate={gateTicket} />
+            </div>
+            <div style={{ borderTop: '1px solid var(--c-border)', paddingTop: 12 }}>
+              <div className="ui-section-title" style={{ marginTop: 0 }}>Keyboard</div>
+              <div className="ui-muted" style={{ fontSize: 12.5, lineHeight: 1.7 }}>
+                <strong>T</strong> trip planner · <strong>S</strong> stations · <strong>C</strong> city · <strong>/</strong> search · <strong>Esc</strong> close · <strong>+</strong> / <strong>−</strong> zoom
+              </div>
+            </div>
+          </div>
+        )}
+        {tab === 'stations' && (
+          <StationsTab
+            stations={transit.stations}
+            simNow={simNow}
+            onFly={(s) => { void world.flyTo(s.at, { distance: 300, pitch: 0.3, seconds: 1.2 }) }}
+            onDepartures={(id, count) => transit.departures(id, count)}
+          />
+        )}
+        {tab === 'city' && (
+          <CityTab
+            data={data}
+            onFly={(spot, title) => {
+              void world.flyTo(spot, { distance: 320, pitch: 0.32, seconds: 1.4 })
+              setPicked({ kind: 'landmark', id: title, title, lines: ['Tap a landmark in the city for more'], at: spot })
+            }}
+            onTour={() => { setMode('tour'); world.setMode('tour') }}
+          />
+        )}
+      </Panel>
+
+      {picked && (
+        <InfoCard
+          picked={picked}
+          onClose={() => setPicked(undefined)}
+          onFly={(at) => { void world.flyTo(at, { distance: 240, pitch: 0.32, seconds: 1.2 }) }}
+        />
+      )}
+
+      {about && (
+        <div role="dialog" aria-modal="true" aria-label="About this simulation" className="ui-card" style={{ position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', zIndex: 60, width: 340, maxWidth: '92vw', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <strong style={{ fontSize: 16 }}>Nagpur in 3D</strong>
+          <span style={{ fontSize: 13.5, lineHeight: 1.55 }}>
+            A playful 3D model of central Nagpur around Sitabuldi. Buildings and streets come from OpenStreetMap data; the metro lines, times and crowds are simulated for play.
+          </span>
+          <span style={{ fontSize: 13 }}>
+            Map data © OpenStreetMap contributors —{' '}
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">openstreetmap.org/copyright</a>
+          </span>
+          <strong style={{ fontSize: 13 }}>Simulation. Not an official service of Maha Metro or the city.</strong>
+          <button type="button" className="ui-primary" onClick={() => setAbout(false)}>Close</button>
+        </div>
+      )}
+
+      <div className="ui-credit">
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
+        <br />
+        Simulation. Not an official service of Maha Metro or the city.
+      </div>
+    </>
+  )
+}

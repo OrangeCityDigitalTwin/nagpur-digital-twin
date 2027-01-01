@@ -1,0 +1,40 @@
+/** Info card for the picked thing: building, station, train, landmark or road. */
+import type { Picked } from '../contract'
+
+const KIND_LABEL: Record<Picked['kind'], string> = {
+  building: 'Building',
+  station: 'Station',
+  train: 'Train',
+  landmark: 'Landmark',
+  road: 'Street',
+}
+
+interface Props {
+  picked: Picked
+  onClose(): void
+  onFly(at: { x: number; z: number }): void
+}
+
+export function InfoCard({ picked, onClose, onFly }: Props) {
+  return (
+    <div className="ui-card ui-info-card" role="dialog" aria-label={`About: ${picked.title}`}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+        <strong style={{ fontSize: 15.5 }}>{picked.title}</strong>
+        <span className="ui-muted">{KIND_LABEL[picked.kind]}</span>
+        <button type="button" className="ui-btn" aria-label="Close" style={{ marginLeft: 'auto', padding: '2px 8px', fontSize: 13 }} onClick={onClose}>
+          ✕
+        </button>
+      </div>
+      {picked.lines.length > 0 && (
+        <ul style={{ margin: '6px 0 0', padding: '0 0 0 16px', fontSize: 13, color: '#57504a' }}>
+          {picked.lines.map((line, i) => (
+            <li key={i}>{line}</li>
+          ))}
+        </ul>
+      )}
+      <button type="button" className="ui-btn" style={{ marginTop: 8, padding: '4px 10px', fontSize: 13 }} onClick={() => onFly(picked.at)}>
+        Fly there
+      </button>
+    </div>
+  )
+}
