@@ -1,6 +1,7 @@
 /** createWorld: renderer, sky, lights, tiles, lamps, weather, camera rig, picking, quality and the frame loop. */
 import * as THREE from 'three'
-import type { Layer, Picked, Quality, Spot, ViewMode, Weather, World } from '../contract'
+import type { Layer, LoadProgress, Picked, Quality, Spot, ViewMode, Weather, World } from '../contract'
+import { fetchJson } from '../net'
 import { BaseLayer } from './base'
 import type { BaseData } from './base'
 import { CameraRig } from './cameras'
@@ -12,6 +13,8 @@ import { TileManager } from './tiles'
 import type { TileEntry } from './tiles'
 import { disposeTreeKit } from './trees'
 import { WeatherFx } from './weather'
+import { placeLabels } from './labels'
+import type { LabelItem } from './labels'
 
 interface IndexData {
   origin: { lat: number; lon: number }
@@ -21,6 +24,7 @@ interface IndexData {
 
 interface PlacesData {
   landmarks: [string, string, number, number, string][]
+  places?: [string, string, number, number, string][]
   buildings?: [string, number, number, number, number][]
 }
 
@@ -42,7 +46,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   const forced = params.get('q')
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: forced !== 'low' })
   renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap
+  renderer.shadowMap.type = THREE.PCFShadowMap
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.12
 
@@ -83,10 +87,12 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   let base: BaseLayer | null = null
   let lamps: Lamps | null = null
   let landmarkMesh: THREE.InstancedMesh | null = null
+  let labels: { show(on: boolean): void; remove(): void } | null = null
   const landmarkGroup = new THREE.Group()
   landmarkGroup.name = 'landmark-models'
   scene.add(landmarkGroup)
   const landmarkSpots: { x: number; z: number }[] = []
+  const pendingModels: { spot: { x: number; z: number }; file: string; tried: boolean }[] = []
   const layerOn: Record<Layer, boolean> = {
     buildings: true, roads: true, metro: true, water: true, parks: true, trees: true, traffic: true, people: true, labels: true,
   }
@@ -97,21 +103,37 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   scene.add(camera)
 
   // Clock: simulated time offset from real time. ?t=18.5 sets the starting hour of the day.
+  // Until the visitor chooses a time, the opening view uses golden-hour light.
   let simOffset = 0
   let simSpeed = 1
+  let timeChosen = false
   const tParam = Number.parseFloat(params.get('t') ?? '')
   if (!Number.isNaN(tParam)) {
     // ?t=X sets the Nagpur hour of day (IST, UTC+5:30) to X, independent of the browser timezone.
     const now0 = new Date()
     const midnightUtc = Date.UTC(now0.getUTCFullYear(), now0.getUTCMonth(), now0.getUTCDate())
     simOffset = midnightUtc + (tParam - 5.5) * 3600000 - Date.now()
+    timeChosen = true
+  }
+  if (!timeChosen) {
+    // Golden-hour default: the warmest evening of the day, so the first view is golden hour.
+    const now0 = new Date()
+    const midnightUtc = Date.UTC(now0.getUTCFullYear(), now0.getUTCMonth(), now0.getUTCDate())
+    let best = midnightUtc + 18 * 3600000
+    let bestScore = -1
+    for (let step = 0; step < 48; step++) {
+      const ms = midnightUtc + step * 1800000
+      const score = paletteFor(ms, lat, lon).golden + (step >= 30 ? 0.02 : 0) // prefer evening over morning
+      if (score > bestScore) { bestScore = score; best = ms }
+    }
+    simOffset = best - Date.now()
   }
   const clock: World['clock'] = {
     now: () => Date.now() + simOffset,
-    set: (ms: number) => { simOffset = ms - Date.now() },
+    set: (ms: number) => { timeChosen = true; simOffset = ms - Date.now() },
     get speed() { return simSpeed },
     set speed(v: number) { simSpeed = v },
-    live: () => { simSpeed = 1; simOffset = 0 },
+    live: () => { timeChosen = true; simSpeed = 1; simOffset = 0 },
   }
 
   const frameFns = new Set<(dt: number, simNow: number) => void>()
@@ -213,22 +235,53 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     if (Math.hypot(e.clientX - downX, e.clientY - downY) < 6) pickAt(e.clientX, e.clientY)
   })
 
-  // Load data and build the static layers.
+  // Load data and build the static layers. Every file loads on its own: two tries,
+  // then it is left out with a small note. One broken file never stops the page.
+  const dataBase = new URL('data/', document.baseURI).href
+  const missingFiles: string[] = []
+  let progressFn: ((p: LoadProgress | null) => void) | undefined = undefined
+  let placeList: [string, string, number, number, string][] = []
+  const noteMissing = (text: string): void => {
+    if (!missingFiles.includes(text)) missingFiles.push(text)
+    emitProgress()
+  }
+  function emitProgress(): void {
+    if (!progressFn) return
+    // Count only tiles the loader can actually reach (same distance rule as the queue), plus
+    // files that already failed — otherwise the pill can never complete and never disappears.
+    const loaded = tiles.entriesList().length + tiles.missingCount()
+    const total = Math.max(loaded, tiles.wantedCount(camera.position))
+    progressFn({ loaded, total, label: `Houses near ${nearestAreaName()}, ${loaded} of ${total}`, missing: [...missingFiles] })
+  }
+  function nearestAreaName(): string {
+    let best = 'Sitabuldi'
+    let bestDist = Infinity
+    for (const p of placeList) {
+      const d = Math.hypot(p[2] - camera.position.x, p[3] - camera.position.z)
+      if (d < bestDist) { bestDist = d; best = p[0] }
+    }
+    return best
+  }
+  async function getJson<T>(name: string): Promise<T | null> {
+    const data = await fetchJson<T>(dataBase + name)
+    if (data === null) noteMissing(`${name} could not be loaded`)
+    return data
+  }
+
+  const emptyBase: BaseData = { water: [], park: [], forest: [], river: [], rail: [], runway: [], apron: [], major: [] }
+
   const loadData = async (): Promise<void> => {
-    const dataBase = new URL('data/', document.baseURI).href
-    const get = async <T>(name: string): Promise<T> => (await fetch(dataBase + name)).json() as Promise<T>
     const [index, places, names, baseData] = await Promise.all([
-      get<IndexData>('index.json'),
-      get<PlacesData>('places.json'),
-      get<string[]>('names.json'),
-      get<BaseData>('base.json'),
+      getJson<IndexData>('index.json'),
+      getJson<PlacesData>('places.json'),
+      getJson<string[]>('names.json'),
+      getJson<BaseData>('base.json'),
     ])
-    lat = index.origin.lat
-    lon = index.origin.lon
-    kinds = index.kinds
-    base = new BaseLayer(baseData, names)
+    if (index) { lat = index.origin.lat; lon = index.origin.lon; kinds = index.kinds }
+    placeList = places?.places ?? []
+    base = new BaseLayer(baseData ?? emptyBase, names ?? [])
     scene.add(base.group)
-    lamps = new Lamps(baseData.major.map((rec) => ({ cls: rec[0], width: rec[1] / 10, pts: decodeRoad(rec).pts })))
+    lamps = new Lamps((baseData?.major ?? []).map((rec) => ({ cls: rec[0], width: rec[1] / 10, pts: decodeRoad(rec).pts })))
     scene.add(lamps.group)
     ;(window as unknown as Record<string, unknown>).__city = {
       lamps: () => lamps?.info() ?? null,
@@ -264,7 +317,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
         return { inFront, inView, sample }
       },
     }
-    landmarkData = places.landmarks
+    landmarkData = places?.landmarks ?? []
     const markerGeo = new THREE.SphereGeometry(7, 6, 5)
     const markerMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
     landmarkMesh = new THREE.InstancedMesh(markerGeo, markerMat, Math.max(1, landmarkData.length))
@@ -280,26 +333,46 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     const findSpot = (name: string): { x: number; z: number } | undefined => {
       const lm = landmarkData.find((l) => l[0] === name)
       if (lm) return { x: lm[2], z: lm[3] }
-      const b = (places.buildings ?? []).find((bb) => bb[0] === name)
+      const b = (places?.buildings ?? []).find((bb) => bb[0] === name)
       return b ? { x: b[1], z: b[2] } : undefined
     }
     for (const [name, file] of LANDMARK_MODELS) {
       const spot = findSpot(name)
       if (!spot) continue
       landmarkSpots.push(spot)
-      loadModel(file).then((obj) => {
-        obj.position.set(spot.x, 0, spot.z)
-        obj.rotation.y = Math.atan2(spot.x, spot.z)
-        obj.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true } })
-        landmarkGroup.add(obj)
-      }).catch(() => undefined)
+      // Models load only when the camera comes near, after the houses around them.
+      pendingModels.push({ spot, file, tried: false })
     }
+    // Tidy names for landmarks, areas, main roads and lakes, from OpenStreetMap data.
+    const labelItems: LabelItem[] = []
+    for (const p of placeList) labelItems.push({ name: p[0], x: p[2], z: p[3], y: 8, kind: 'area' })
+    for (const lm of landmarkData) labelItems.push({ name: lm[0], x: lm[2], z: lm[3], y: 30, kind: 'landmark' })
+    for (const ring of baseData?.water ?? []) {
+      const nm = typeof ring[0] === 'string' ? ring[0] : ''
+      if (!nm) continue
+      let x = Number(ring[1]) / 10, z = Number(ring[2]) / 10
+      let cx = x, cz = z, n = 1
+      for (let i = 3; i + 1 < ring.length; i += 2) { x += Number(ring[i]) / 10; z += Number(ring[i + 1]) / 10; cx += x; cz += z; n++ }
+      labelItems.push({ name: nm, x: cx / n, z: cz / n, y: 6, kind: 'lake' })
+    }
+    const seenRoadNames = new Set<string>()
+    for (const rec of baseData?.major ?? []) {
+      const nm = (names ?? [])[rec[4]] ?? ''
+      if (!nm || seenRoadNames.has(nm)) continue
+      seenRoadNames.add(nm)
+      const pts = decodeRoad(rec).pts
+      const mid = pts.length ? pts[Math.floor(pts.length / 2)] : undefined
+      if (mid) labelItems.push({ name: nm, x: mid[0], z: mid[1], y: 10, kind: 'road' })
+    }
+    labels = placeLabels({ scene, camera, onFrame: (fn) => { frameFns.add(fn); return () => { frameFns.delete(fn) } } }, labelItems)
     applyLayers()
     // Tour stops: landmarks spread across the city.
     const stops = landmarkData.filter((_, i) => i % 24 === 0).slice(0, 12).map((lm) => ({ x: lm[2], z: lm[3] }))
     if (stops.length > 0) rig.tourStops = stops
-    tiles.setObstacles(names, baseData)
+    tiles.setObstacles(names ?? [], baseData ?? emptyBase)
     tiles.update(camera.position)
+    // The first picture is up: sky, ground, water, main roads; controls are usable now.
+    markReady()
   }
 
   let tileCount = 0
@@ -336,12 +409,13 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       scene.add(entry.group)
       tileCount++
       if (tileCount === 1) firstTileMs = Math.round(performance.now() - worldStart)
-      if (tileCount >= 3) markReady()
+      if (tileCount >= 1) markReady()
     }
     applyTileLayer(entry)
     hideLandmarkBoxes(entry)
+    emitProgress()
   }
-  tiles.onLost = markReady
+  tiles.onMissing = (note) => noteMissing(note)
   window.setTimeout(markReady, 9000)
 
   const applyTileLayer = (entry: TileEntry): void => {
@@ -362,10 +436,13 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     }
     if (landmarkMesh) landmarkMesh.visible = layerOn.labels
     landmarkGroup.visible = layerOn.buildings
+    labels?.show(layerOn.labels)
   }
 
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
   let paletteTimer = 999
   let tileTimer = 0
+  let progressTimer = 999
   let last = performance.now()
   let palette = paletteFor(Date.now(), lat, lon)
   const sunDir = new THREE.Vector3()
@@ -398,22 +475,40 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       base?.waterMat.setSky(palette.sky, palette.night, simNow / 1000)
     }
     rig.update(dt)
+    tiles.grow(dt, reduceMotion.matches)
     focus.copy(rig.mode === 'orbit' ? rig.target : camera.position)
     sun.position.set(focus.x + sunDir.x * 900, Math.max(80, sunDir.y * 900), focus.z + sunDir.z * 900)
     sun.target.position.copy(focus)
     tileTimer += dt
     if (tileTimer >= 0.4) { tileTimer = 0; tiles.update(camera.position) }
+    progressTimer += dt
+    if (progressTimer >= 0.5) { progressTimer = 0; emitProgress() }
+    // Landmark models load only when the camera comes near, after the houses arrived.
+    if (tileCount > 0) {
+      for (const lm of pendingModels) {
+        if (lm.tried) continue
+        if (Math.hypot(lm.spot.x - camera.position.x, lm.spot.z - camera.position.z) > 1600) continue
+        lm.tried = true
+        loadModel(lm.file).then((obj) => {
+          obj.position.set(lm.spot.x, 0, lm.spot.z)
+          obj.rotation.y = Math.atan2(lm.spot.x, lm.spot.z)
+          obj.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true } })
+          landmarkGroup.add(obj)
+        }).catch(() => noteMissing(`${lm.file} model could not load`))
+      }
+    }
     weather.update(dt, camera.position)
     quality.tick(dt)
     for (const fn of [...frameFns]) fn(dt, simNow)
     renderer.render(scene, camera)
   })
 
-  void loadData().catch(markReady)
+  void loadData().catch(() => { noteMissing('the city data could not be loaded'); markReady() })
 
   return {
     scene, camera, renderer,
     onFrame(fn) { frameFns.add(fn); return () => { frameFns.delete(fn) } },
+    onProgress(fn) { progressFn = fn; emitProgress() },
     flyTo: (to, opts) => rig.flyTo(to, opts),
     follow: (target, opts) => rig.follow(target, opts),
     setMode: (m: ViewMode) => rig.setMode(m),
@@ -440,6 +535,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       base?.dispose()
       lamps?.dispose()
       weather.dispose()
+      labels?.remove()
       disposeTreeKit()
       renderer.dispose()
     },

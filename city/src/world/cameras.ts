@@ -36,6 +36,8 @@ export class CameraRig {
   private pointers = new Map<number, { x: number; y: number }>()
   private pinchDist = 0
   private flight: Flight | null = null
+  private introEndDist = 185
+  private introEndPolar = 1.26
   private intro = true
   private introT = 0
   private tourTimer = 0
@@ -56,8 +58,11 @@ export class CameraRig {
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
     // Intro flight: start high and far, settle into a low tilted view of the Sitabuldi
-    // viaduct with the city beyond, within 2 s.
+    // viaduct with the city beyond, within 2 s. On a portrait phone the flight ends a
+    // little closer and tilted further down, so the first view is city instead of sky.
     this.introT = 0
+    this.introEndDist = camera.aspect < 0.85 ? 150 : 185
+    this.introEndPolar = camera.aspect < 0.85 ? 1.14 : 1.26
     this.distance = 340
     this.polar = 0.8
     this.azimuth = 1.5
@@ -215,8 +220,8 @@ export class CameraRig {
       this.introT += dt
       const t = Math.min(1, this.introT / 1.8)
       const e = 1 - Math.pow(1 - t, 3)
-      this.distance = THREE.MathUtils.lerp(340, 185, e)
-      this.polar = THREE.MathUtils.lerp(0.8, 1.26, e)
+      this.distance = THREE.MathUtils.lerp(340, this.introEndDist, e)
+      this.polar = THREE.MathUtils.lerp(0.8, this.introEndPolar, e)
       this.azimuth = THREE.MathUtils.lerp(1.5, 0.85, e)
       this.applyOrbit()
       if (t >= 1) this.intro = false
@@ -265,15 +270,16 @@ export class CameraRig {
       this.camera.lookAt(look)
     } else if (this.mode === 'ride' && this.followTarget) {
       const p = this.followTarget.position
-      const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(this.followTarget.quaternion)
+      // The train model's +Z points opposite the travel direction (the cars are
+      // instanced with a half turn), so flip it to get where the train goes.
+      const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.followTarget.quaternion)
       if (this.followCab) {
-        // DEBUG: look back at the train from 20 m ahead to see what is in front of it.
-        console.log('RIDE dbg', this.followCab, p.x.toFixed(1), p.y.toFixed(1), p.z.toFixed(1), dir.x.toFixed(2), dir.z.toFixed(2))
-        this.camera.position.set(p.x + dir.x * 20, p.y + 6, p.z + dir.z * 20)
-        this.camera.lookAt(p.x, p.y + 2, p.z)
+        // Cab view: just past the nose, at window height, looking down the track ahead.
+        this.camera.position.set(p.x + dir.x * 10, p.y + 3.6, p.z + dir.z * 10)
+        this.camera.lookAt(p.x + dir.x * 70, p.y + 2.4, p.z + dir.z * 70)
       } else {
-        // Chase view: behind and above the tail, looking past the whole train.
-        this.camera.position.set(p.x - dir.x * 34, p.y + 12, p.z - dir.z * 34)
+        // Lead view: ahead of the train, looking back along the whole consist.
+        this.camera.position.set(p.x + dir.x * 34, p.y + 12, p.z + dir.z * 34)
         this.camera.lookAt(p.x + dir.x * 8, p.y + 2, p.z + dir.z * 8)
       }
     } else if (this.mode === 'tour' && this.tourStops.length > 0) {

@@ -8,6 +8,8 @@ export type Weather = 'clear' | 'haze' | 'rain'
 export type Quality = 'low' | 'medium' | 'high'
 export type ViewMode = 'orbit' | 'fly' | 'walk' | 'ride' | 'tour'
 export interface Picked { kind: 'building' | 'station' | 'train' | 'landmark' | 'road'; id: string; title: string; lines: string[]; at: Spot }
+/** What the thin top loading line shows: how far the city has streamed in. */
+export interface LoadProgress { loaded: number; total: number; label: string; missing: string[] }
 
 /** world/: made by createWorld(canvas). */
 export interface World {
@@ -26,6 +28,8 @@ export interface World {
   onPick(fn: (p: Picked | undefined) => void): () => void
   heightAt(s: Spot): number
   stats(): { fps: number; triangles: number; calls: number; buildings: number; tiles: number }
+  /** Optional, added later: reports streaming progress for the thin top line; pass undefined to stop. */
+  onProgress?(fn: ((p: LoadProgress | null) => void) | undefined): void
   ready: Promise<void>; dispose(): void
 }
 export interface TrainInfo { id: string; line: string; from: string; to: string; next: string; nextAt: number; load: number; object: Object3D }

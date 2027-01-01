@@ -2,7 +2,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { buildPolygons, buildRibbon, buildRoads, buildTrees } from './builders'
-import { flatMaterial, makeWaterMaterial } from './materials'
+import { flatMaterial, makeGroundMaterial, makeWaterMaterial } from './materials'
 import type { WaterMaterial } from './materials'
 import { makeTreeMeshes, sampleAreaTrees } from './trees'
 import type { MeshPack } from './builders'
@@ -59,6 +59,7 @@ export class BaseLayer {
     // Warm beige and concrete, not a green field: parks and trees keep the green.
     const base = new THREE.Color('#c9b393')
     const alt = new THREE.Color('#a6947a')
+    const HAZE = new THREE.Color('#c9cfd4')
     for (let i = 0; i < gPos.count; i++) {
       const x = gPos.getX(i), z = gPos.getZ(i)
       const n =
@@ -68,10 +69,14 @@ export class BaseLayer {
           0.1667 +
         0.5
       const c = base.clone().lerp(alt, n)
+      // Far ground fades into a pale haze so the horizon never shows a hard olive band.
+      const r = Math.hypot(x, z)
+      const t = Math.min(1, Math.max(0, (r - 4500) / 9000))
+      c.lerp(HAZE, t * t)
       gColor[i * 3] = c.r; gColor[i * 3 + 1] = c.g; gColor[i * 3 + 2] = c.b
     }
     ground.setAttribute('color', new THREE.BufferAttribute(gColor, 3))
-    const groundMesh = new THREE.Mesh(ground, flatMaterial())
+    const groundMesh = new THREE.Mesh(ground, makeGroundMaterial())
     groundMesh.position.y = -0.05
     groundMesh.receiveShadow = true
     groundMesh.name = 'ground'
@@ -82,7 +87,7 @@ export class BaseLayer {
     this.water.name = 'water'
     this.group.add(this.water)
 
-    this.parks = new THREE.Mesh(geometryOf(buildPolygons(data.park, 0.05, '#4a9e48')), flatMaterial())
+    this.parks = new THREE.Mesh(geometryOf(buildPolygons(data.park, 0.05, '#3d9b45')), flatMaterial())
     this.parks.name = 'parks'
     this.group.add(this.parks)
 

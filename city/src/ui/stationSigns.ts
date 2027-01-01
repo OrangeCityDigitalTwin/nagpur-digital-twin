@@ -29,38 +29,72 @@ function sign(s: StationInfo): Sprite {
   return sp
 }
 
-/** Adds the signs; returns a function that shows or hides them and one that removes them. */
-export function stationSigns(world: World, stations: StationInfo[]): { show(on: boolean): void; remove(): void } {
+/** Adds the signs; returns functions to show or hide them, to keep named ones visible and to remove them. */
+export function stationSigns(world: World, stations: StationInfo[]): { show(on: boolean): void; setFocus(names: string[]): void; remove(): void } {
   const group = new Group()
   const seen = new Set<string>()
+  const focus = new Set<string>()
   for (const s of stations) {
     if (seen.has(s.name)) continue   // Sitabuldi belongs to both lines
     seen.add(s.name)
     const sp = sign(s)
     sp.position.set(s.at.x, world.heightAt(s.at) + 34, s.at.z)
+    sp.userData.base = sp.position.clone()
+    sp.userData.name = s.name
     group.add(sp)
   }
   world.scene.add(group)
   const at = new Vector3()
+  const right = new Vector3()
+  const up = new Vector3()
   const near = (group.children as Sprite[]).map((sp) => ({ sp, d: 0 }))
   const off = world.onFrame(() => {
     for (const n of near) n.d = world.camera.position.distanceTo(n.sp.position)
     near.sort((a, b) => a.d - b.d)
-    const taken: { x: number; y: number }[] = []
+    // screen rectangles already placed, so a sign never lands on top of a nearer one
+    const taken: { x0: number; x1: number; y0: number; y1: number }[] = []
+    right.setFromMatrixColumn(world.camera.matrixWorld, 0)
+    up.setFromMatrixColumn(world.camera.matrixWorld, 1)
+    const tanHalf = Math.tan((world.camera.fov * Math.PI) / 360)
+    const aspect = Math.max(0.5, world.camera.aspect)
+    const m = 0.02
     for (const { sp, d } of near) {
-      // a sign that would cover a nearer one stays hidden
+      sp.position.copy(sp.userData.base as Vector3)
       at.copy(sp.position).project(world.camera)
-      const wide = 0.5 / Math.max(0.5, world.camera.aspect)
-      sp.visible = d < 5000 && at.z < 1 && !taken.some((t) => Math.abs(t.x - at.x) < wide && Math.abs(t.y - at.y) < 0.1)
+      sp.visible = d < 5000 && at.z < 1
       if (!sp.visible) continue
-      taken.push({ x: at.x, y: at.y })
       const h = Math.min(160, Math.max(9, d * 0.042))   // about the same size on the screen
       sp.scale.set(sp.userData.size[0] * h, sp.userData.size[1] * h, 1)
+      // the anchor is the bottom middle, so the sign spans [cy, cy + H] above it
+      at.copy(sp.position).project(world.camera)
+      const w = sp.scale.x / (d * tanHalf * aspect)
+      const hh = sp.scale.y / (d * tanHalf)
+      let cx = at.x
+      let cy = at.y
+      // a sign that would clip at a viewport edge is nudged back inside
+      if (cx + w / 2 > 1 - m) cx = 1 - m - w / 2
+      else if (cx - w / 2 < -1 + m) cx = -1 + m + w / 2
+      if (cy + hh > 1 - m) cy = 1 - m - hh
+      else if (cy < -1 + m) cy = -1 + m
+      // a sign that would cover a nearer one stays hidden, except the ones the trip or the tap cares about
+      const rect = { x0: cx - w / 2, x1: cx + w / 2, y0: cy, y1: cy + hh }
+      // on wide screens the panel covers the left of the view: a sign there is behind it, and the part that peeks out reads as a broken chip
+      sp.visible = sp.visible && !(aspect > 1 && rect.x1 > -1 && rect.x0 < -0.45)
+      if (!sp.visible) continue
+      // the gap grows with the chip, so two chips never touch or overlap even when they are wide
+      const gap = Math.max(0.02, hh * 0.3)
+      sp.visible = focus.has(sp.userData.name as string) ||
+        !taken.some((t) => rect.x0 < t.x1 + gap && rect.x1 > t.x0 - gap && rect.y0 < t.y1 + gap && rect.y1 > t.y0 - gap)
+      if (!sp.visible) continue
+      taken.push(rect)
+      sp.position.addScaledVector(right, (cx - at.x) * d * tanHalf * aspect)
+      sp.position.addScaledVector(up, (cy - at.y) * d * tanHalf)
       sp.material.opacity = d > 4000 ? (5000 - d) / 1000 : 1
     }
   })
   return {
     show: (on) => { group.visible = on },
+    setFocus: (names) => { focus.clear(); for (const n of names) focus.add(n) },
     remove: () => {
       off(); world.scene.remove(group)
       for (const sp of group.children as Sprite[]) { sp.material.map?.dispose(); sp.material.dispose() }

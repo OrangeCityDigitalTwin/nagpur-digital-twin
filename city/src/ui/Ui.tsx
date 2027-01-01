@@ -1,17 +1,17 @@
 /**
- * The city interface: panel with four tabs, floating controls, info cards,
+ * The city interface: panel with five tabs, floating controls, info cards,
  * loading view, about dialog and the always-visible credit corner.
  */
 import { useEffect, useRef, useState } from 'react'
 import { Ticket as TicketIcon } from 'lucide-react'
 import * as THREE from 'three'
-import type { Layer, Picked, Spot, Trip, ViewMode, Weather, World, Transit } from '../contract'
-import { Loading } from './Loading'
+import type { Layer, LoadProgress, Picked, Spot, Trip, ViewMode, Weather, World, Transit } from '../contract'
 import { TopBar } from './TopBar'
 import { Panel, type Tab } from './Panel'
 import { TripPlanner } from './TripPlanner'
 import { FaresTab } from './FaresTab'
 import { loadFares, type FareTable } from './lib/fares'
+import { loadReferences, type RefDoc } from './lib/references'
 import { StationsTab } from './StationsTab'
 import { CityTab } from './CityTab'
 import { LearnTab } from './LearnTab'
@@ -23,7 +23,7 @@ import { describePlace } from './lib/notes'
 import { loadTickets, saveTickets, loadMarket, saveMarket, marketPrice, type Ticket, type MarketOffer } from './lib/store'
 import { stationSigns } from './stationSigns'
 import { ticketCode } from './lib/qr'
-import { timeHM } from './lib/format'
+import { money, timeHM } from './lib/format'
 
 const ALL_LAYERS: Layer[] = ['buildings', 'roads', 'metro', 'water', 'parks', 'trees', 'traffic', 'people', 'labels']
 
@@ -52,6 +52,7 @@ export function Ui({ world, transit }: Props) {
   const [tab, setTab] = useState<Tab>('fares')
   const [fares, setFares] = useState<FareTable | null>(null)
   const [faresFailed, setFaresFailed] = useState(false)
+  const [refs, setRefs] = useState<RefDoc | null>(null)
   const [fareFrom, setFareFrom] = useState('Sitabuldi')
   const [fareTo, setFareTo] = useState('Airport')
   const [sheetExpanded, setSheetExpanded] = useState(() => !window.matchMedia('(max-width: 767px)').matches)
@@ -79,9 +80,14 @@ export function Ui({ world, transit }: Props) {
   const [offers, setOffers] = useState<MarketOffer[]>(() => loadMarket())
   const [gateFor, setGateFor] = useState<string | null>(null)
   const [about, setAbout] = useState(false)
+  const [progress, setProgress] = useState<LoadProgress | null>(null)
   const ticketRef = useRef<HTMLDivElement>(null)
 
-  // loading
+  // loading: the thin top line follows the streaming city; controls are usable right away
+  useEffect(() => {
+    world.onProgress?.(setProgress)
+    return () => world.onProgress?.(undefined)
+  }, [world])
   useEffect(() => {
     let live = true
     void Promise.all([world.ready, transit.ready]).then(() => {
@@ -94,8 +100,16 @@ export function Ui({ world, transit }: Props) {
     let live = true
     void cityData().then((d) => { if (live) setData(d) })
     void loadFares().then((f) => { if (live) { setFares(f); setFaresFailed(!f) } })
+    void loadReferences().then((r) => { if (live) setRefs(r) })
     return () => { live = false }
   }, [])
+
+  // night view: the whole interface takes the deep end of the gradient family.
+  // simNow is epoch milliseconds, so compare the minute of the Nagpur day, not the raw number
+  useEffect(() => {
+    const mins = Math.floor(simNow / 60_000 + 330) % 1440
+    document.documentElement.classList.toggle('ui-night', mins >= 20 * 60 || mins < 5 * 60)
+  }, [simNow])
 
   // names above the stations
   const signs = useRef<ReturnType<typeof stationSigns> | null>(null)
@@ -122,6 +136,18 @@ export function Ui({ world, transit }: Props) {
     const id = window.setInterval(tick, 1000)
     return () => window.clearInterval(id)
   }, [world, transit])
+
+  // the signs of the trip you plan and the station you tapped stay readable in a crowded cluster
+  useEffect(() => {
+    const names = new Set<string>()
+    const first = trips?.[0]
+    if (first && first.legs.length) {
+      names.add(first.legs[0].from.name)
+      names.add(first.legs[first.legs.length - 1].to.name)
+    }
+    if (picked?.kind === 'station') names.add(picked.title)
+    signs.current?.setFocus([...names])
+  }, [trips, picked])
 
   // picking: enrich landmark picks with two or three honest sentences from the data
   useEffect(() => {
@@ -331,11 +357,18 @@ export function Ui({ world, transit }: Props) {
     if (!trip.legs.length) await world.flyTo({ x: 0, z: 0 }, { distance: 420, seconds: 1 })
   }
 
-  if (!ready) return <Loading progress={null} />
-
   return (
     <>
       <a className="ui-skip" href="#ui-panel">Skip to the trip planner</a>
+
+      {progress && progress.loaded < progress.total && (
+        <div className="ui-loadline" role="status" aria-live="polite">
+          <div className="ui-loadline-bar" aria-hidden="true">
+            <div style={{ width: `${Math.round((progress.loaded / Math.max(1, progress.total)) * 100)}%` }} />
+          </div>
+          <span>{progress.label}</span>
+        </div>
+      )}
 
       <TopBar
         simNow={simNow}
@@ -392,7 +425,7 @@ export function Ui({ world, transit }: Props) {
       />
 
       <Panel tab={tab} onTab={setTab} expanded={sheetExpanded} onExpanded={setSheetExpanded} isPhone={isPhone}>
-        {tab === 'fares' && <FaresTab table={fares} failed={faresFailed} from={fareFrom} to={fareTo} onFrom={setFareFrom} onTo={setFareTo} onBuy={buyFare} />}
+        {tab === 'fares' && <FaresTab table={fares} failed={faresFailed} from={fareFrom} to={fareTo} refs={refs} onFrom={setFareFrom} onTo={setFareTo} onBuy={buyFare} />}
         {tab === 'trip' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <TripPlanner
@@ -436,13 +469,16 @@ export function Ui({ world, transit }: Props) {
           <StationsTab
             stations={transit.stations}
             simNow={simNow}
+            refs={refs}
             onFly={(s) => { void world.flyTo(s.at, { distance: 300, pitch: 0.3, seconds: 1.2 }) }}
             onDepartures={(id, count) => transit.departures(id, count)}
+            onFares={(name) => { setFareFrom(name); setTab('fares'); setSheetExpanded(true) }}
           />
         )}
         {tab === 'city' && (
           <CityTab
             data={data}
+            refs={refs}
             onFly={(spot, title) => {
               void world.flyTo(spot, { distance: 320, pitch: 0.32, seconds: 1.4 })
               const match = data ? [...data.places, ...data.landmarks].find((pl) => pl.name === title) : undefined
@@ -452,7 +488,7 @@ export function Ui({ world, transit }: Props) {
             onTour={() => { setMode('tour'); world.setMode('tour') }}
           />
         )}
-        {tab === 'learn' && <LearnTab data={data} transit={transit} />}
+        {tab === 'learn' && <LearnTab data={data} transit={transit} refs={refs} />}
       </Panel>
 
       {picked && (
@@ -478,6 +514,9 @@ export function Ui({ world, transit }: Props) {
             <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">openstreetmap.org/copyright</a>
           </span>
           <span style={{ fontSize: 13 }}>
+            <a href="references.html">Every source, licence and date behind the facts →</a>
+          </span>
+          <span style={{ fontSize: 13 }}>
             <a href="https://github.com/orangecitydigitaltwin" target="_blank" rel="noreferrer">Contribute on GitHub</a>
           </span>
           <strong style={{ fontSize: 13 }}>Simulation. Not an official service of Maha Metro or the city.</strong>
@@ -485,8 +524,17 @@ export function Ui({ world, transit }: Props) {
         </div>
       )}
 
+      {isPhone && !sheetExpanded && fares && fareFrom !== fareTo && (
+        <button type="button" className="ui-farepeek" onClick={() => setSheetExpanded(true)}>
+          <span>{fareFrom} → {fareTo}</span>
+          <strong>{money(fares.fare(fareFrom, fareTo) ?? 0)}</strong>
+        </button>
+      )}
+
       <div className="ui-credit">
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
+        <br />
+        <a href="references.html">References and licences</a>
         <br />
         Simulation. Not an official service of Maha Metro or the city.
       </div>

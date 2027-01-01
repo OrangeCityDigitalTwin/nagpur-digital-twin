@@ -117,6 +117,18 @@ export function TopBar(p: Props) {
 
   return (
     <>
+      {/* Explore and the time card share one row at the top right, so an open card pushes Explore instead of covering it */}
+      <div className="ui-toprow">
+      <button
+        ref={triggerRef}
+        type="button"
+        className="ui-card ui-float ui-explore ui-btn"
+        aria-expanded={exploreOpen}
+        aria-label="Explore: ways of seeing, weather and layers"
+        onClick={() => { setExploreOpen(!exploreOpen); setShareOpen(false) }}
+      >
+        <Crosshair size={16} aria-hidden="true" /> Explore
+      </button>
       {/* time card, top right: one line until it is clicked */}
       <div className={`ui-card ui-float ui-timecard${timeOpen ? ' open' : ''}`}>
         <button type="button" className="ui-fold" aria-expanded={timeOpen} aria-label={timeOpen ? 'Fold the time card' : 'Open the time card'} onClick={() => setTimeOpen(!timeOpen)}>
@@ -154,17 +166,7 @@ export function TopBar(p: Props) {
         )}
       </div>
 
-      {/* Explore button, top centre, with a popover for modes, weather and layers */}
-      <button
-        ref={triggerRef}
-        type="button"
-        className="ui-card ui-float ui-explore ui-btn"
-        aria-expanded={exploreOpen}
-        aria-label="Explore: ways of seeing, weather and layers"
-        onClick={() => { setExploreOpen(!exploreOpen); setShareOpen(false) }}
-      >
-        <Crosshair size={16} aria-hidden="true" /> Explore
-      </button>
+      </div>
 
       {exploreOpen && (
         <div ref={popRef} className="ui-card ui-float ui-pop" role="group" aria-label="Explore">

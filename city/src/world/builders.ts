@@ -25,12 +25,17 @@ export interface BuildingPack extends MeshPack { buildings: BuildingMeta[] }
 type V3 = [number, number, number]
 type V2 = [number, number]
 
-/** Nagpur house colours: cream, yellow, pink, mint, sky blue, terracotta, white, brick. */
-const HOUSE_COLORS = ['#f2e3c2', '#f6dd8e', '#f0b3ab', '#b9e0c0', '#a8cdec', '#c96f4e', '#f7f3e8', '#e8c08a', '#d9a878', '#e6efe2']
-const FLAT_COLORS = ['#e8d9bd', '#d6c6ab', '#eee2c6', '#cfdcc9', '#ded0b2', '#f2ead6']
+/** Nagpur house colours: cream, peach, yellow, pink, mint, sky blue, terracotta, ochre, white. */
+const HOUSE_COLORS = ['#f2e3c2', '#f7b98d', '#f6dd8e', '#f0b3ab', '#b9e0c0', '#a8cdec', '#c96f4e', '#f7f3e8', '#e8c08a', '#d9a878', '#e6efe2', '#e9b877']
+const FLAT_COLORS = ['#e8d9bd', '#d6c6ab', '#eee2c6', '#cfdcc9', '#ded0b2', '#f2ead6', '#e6c9a8']
 const CIVIC_COLORS = ['#e6d6b8', '#d8c3a2', '#f0e7d4', '#cfc5ab', '#e3d2b4']
 const INDUSTRIAL_COLORS = ['#b8beb8', '#aab2ac', '#c4c8be', '#b0b6b0']
 const RELIGIOUS_COLORS = ['#f2ecdc', '#e8d6ba', '#f0e0c4', '#e6d0b2']
+/** Coloured roofs: terracotta tiles, rust, slate, ochre — not every roof the same grey. */
+const ROOF_COLORS = ['#a85a3a', '#96503c', '#6e7880', '#b98a4f', '#7a6a58', '#9c5a4a', '#5f6a72']
+const ROOF_GREYS = ['#8b8a84', '#9aa0a6', '#7d8288', '#93918b']
+/** Awning and shopfront colours at street level. */
+const SHOP_COLORS = ['#c2410c', '#0e7490', '#3f6212', '#a16207', '#9f1239', '#155e75', '#7c3aed']
 
 const KIND_COLORS: string[][] = [HOUSE_COLORS, FLAT_COLORS, HOUSE_COLORS, CIVIC_COLORS, INDUSTRIAL_COLORS, RELIGIOUS_COLORS, CIVIC_COLORS, ['#98a2a8']]
 export const CANOPY = ['#4f7d3f', '#5d8a48', '#436f38', '#679a52', '#55854a', '#6d9c50']
@@ -53,10 +58,6 @@ export function hexToRgb(hex: string): V3 {
 
 function shade(rgb: V3, f: number): V3 {
   return [Math.min(1, rgb[0] * f), Math.min(1, rgb[1] * f), Math.min(1, rgb[2] * f)]
-}
-
-function mixRgb(a: V3, b: V3, t: number): V3 {
-  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 }
 
 /** Flat typed-array vertex buffer: the worker fills thousands of vertices without object allocation. */
@@ -242,8 +243,10 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boole
   const list = KIND_COLORS[b.kind] ?? HOUSE_COLORS
   const base = hexToRgb(list[Math.floor(b.seed * list.length) % list.length])
   const wallColor = shade(base, 0.94 + b.seed * 0.12)
-  const roofColor = mixRgb(shade(wallColor, 0.86), hexToRgb('#a8a29a'), 0.3 + b.seed * 0.35)
+  const roofList = b.kind <= 2 ? ROOF_COLORS : ROOF_GREYS
+  const roofColor = shade(hexToRgb(roofList[Math.floor(b.seed * 613) % roofList.length]), 0.94 + b.seed * 0.12)
   const parapetColor = shade(wallColor, 1.12)
+  const shopColor = b.kind === 2 ? hexToRgb(SHOP_COLORS[Math.floor(b.seed * 997) % SHOP_COLORS.length]) : undefined
   const wallV = (p2: V3, nx: number, nz: number, w: V2, wall: number): number => buf.addVertex(p2, [nx, 0, nz], wallColor, w, b.seed, wall)
   let u = 0
   let edge = 0
@@ -272,6 +275,14 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boole
     const k = buf.addVertex([p[0], h + 0.75, p[1]], [0, 1, 0], shade(parapetColor, 1.14), [0, 0], b.seed, 0)
     const l = buf.addVertex([q[0], h + 0.75, q[1]], [0, 1, 0], shade(parapetColor, 1.14), [0, 0], b.seed, 0)
     buf.addQuad(k, l, i2, j2, [0, 1, 0], triBase + edge * 6 + 4)
+    if (shopColor) {
+      // shop fronts at street level: a coloured band around the lower wall
+      const s0 = buf.addVertex([p[0] + nx * 0.16, 0.15, p[1] + nz * 0.16], [nx, 0, nz], shopColor, [0, 0], b.seed, 0)
+      const s1 = buf.addVertex([q[0] + nx * 0.16, 0.15, q[1] + nz * 0.16], [nx, 0, nz], shopColor, [0, 0], b.seed, 0)
+      const s2 = buf.addVertex([q[0] + nx * 0.16, 3.6, q[1] + nz * 0.16], [nx, 0, nz], shopColor, [0, 0], b.seed, 0)
+      const s3 = buf.addVertex([p[0] + nx * 0.16, 3.6, p[1] + nz * 0.16], [nx, 0, nz], shopColor, [0, 0], b.seed, 0)
+      buf.addQuad(s0, s1, s2, s3, [nx, 0, nz], triBase + edge * 6 + 50)
+    }
     edge++
   }
   const contour = pts.map((p) => new Vector2(p[0], p[1]))

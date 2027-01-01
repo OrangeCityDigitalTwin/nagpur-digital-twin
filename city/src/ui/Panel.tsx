@@ -37,6 +37,22 @@ export function Panel({ tab, onTab, expanded, onExpanded, isPhone, children }: P
     else onExpanded(!expanded)
   }
 
+  /** Arrow keys move between the panel tabs, as the ARIA tab pattern asks for. */
+  function onTabsKey(e: React.KeyboardEvent): void {
+    const idx = TABS.findIndex((t) => t.id === tab)
+    let next = -1
+    if (e.key === 'ArrowRight') next = (idx + 1) % TABS.length
+    else if (e.key === 'ArrowLeft') next = (idx + TABS.length - 1) % TABS.length
+    else if (e.key === 'Home') next = 0
+    else if (e.key === 'End') next = TABS.length - 1
+    else return
+    e.preventDefault()
+    const id = TABS[next].id
+    onTab(id)
+    if (isPhone) onExpanded(true)
+    window.requestAnimationFrame(() => document.getElementById(`ui-tab-${id}`)?.focus())
+  }
+
   return (
     <div id="ui-panel" className={`ui-panel${expanded ? ' expanded' : ''}`} aria-label="City panel">
       {!isPhone && (
@@ -62,13 +78,15 @@ export function Panel({ tab, onTab, expanded, onExpanded, isPhone, children }: P
           </div>
         </>
       )}
-      <div className="ui-tabs" role="tablist" aria-label="Panel tabs">
+      <div className="ui-tabs" role="tablist" aria-label="Panel tabs" onKeyDown={onTabsKey}>
         {TABS.map((t) => (
           <button
             key={t.id}
+            id={`ui-tab-${t.id}`}
             type="button"
             role="tab"
             aria-selected={tab === t.id}
+            aria-controls="ui-panel-body"
             className={`ui-btn ui-tab${tab === t.id ? ' active' : ''}`}
             onClick={() => { if (expanded && tab === t.id && isPhone) onExpanded(false); else { onTab(t.id); onExpanded(true) } }}
           >
@@ -77,7 +95,11 @@ export function Panel({ tab, onTab, expanded, onExpanded, isPhone, children }: P
           </button>
         ))}
       </div>
-      {(isPhone || expanded) && <div className="ui-scroll" style={{ flex: '0 1 auto', padding: '10px 12px 14px' }}>{children}</div>}
+      {(isPhone || expanded) && (
+        <div id="ui-panel-body" role="tabpanel" aria-labelledby={`ui-tab-${tab}`} tabIndex={0} className="ui-scroll" style={{ flex: '0 1 auto', padding: '10px 12px 14px' }}>
+          {children}
+        </div>
+      )}
     </div>
   )
 }

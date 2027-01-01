@@ -1,7 +1,9 @@
-/** The Learn tab: what a digital twin is, what is real and what is simulated, how it is made, facts from the data, other open city twins, sources. */
+/** The Learn tab: why the city has its name, what is real and what is simulated, how it is made, facts with their sources, a ridership chart. */
 import { ExternalLink } from 'lucide-react'
 import type { CityData } from './stand-in/data'
 import type { Transit } from '../contract'
+import type { RefDoc } from './lib/references'
+import { SourceMark } from './SourceMark'
 
 const DIAGRAMS: { file: string; title: string; planned: boolean }[] = [
   { file: 'phase-1-files-only.svg', title: 'Phase 1 · files only', planned: false },
@@ -22,9 +24,50 @@ const OTHER_TWINS: { name: string; where: string; url: string }[] = [
 interface Props {
   data: CityData | null
   transit: Transit
+  refs: RefDoc | null
 }
 
-export function LearnTab({ data, transit }: Props) {
+/** The riders of 2024 and 2025 as a small bar chart, values in the Indian format. */
+function RidershipChart({ refs }: { refs: RefDoc | null }) {
+  const pick = (id: string) => refs?.facts.find((f) => f.id === id)
+  const a = pick('ridership-2024')
+  const b = pick('ridership-2025')
+  if (!a || !b || typeof a.value !== 'number' || typeof b.value !== 'number') return null
+  const max = Math.max(a.value, b.value)
+  const rows = [
+    { year: '2024', value: a.value as number, ref: a.ref, asOf: a.asOf },
+    { year: '2025', value: b.value as number, ref: b.ref, asOf: b.asOf },
+  ]
+  return (
+    <figure style={{ margin: '4px 0 8px' }}>
+      <svg viewBox="0 0 240 108" role="img" aria-label={`Passengers per year: 2024 ${a.value.toLocaleString('en-IN')}, 2025 ${b.value.toLocaleString('en-IN')}`} style={{ width: '100%', height: 'auto' }}>
+        <defs>
+          <linearGradient id="learn-bar" x1="0" y1="1" x2="0" y2="0">
+            <stop offset="0" stopColor="#c2410c" />
+            <stop offset="1" stopColor="#ffb347" />
+          </linearGradient>
+        </defs>
+        {rows.map((r, i) => {
+          const h = Math.max(6, Math.round((r.value / max) * 62))
+          const x = 34 + i * 96
+          return (
+            <g key={r.year}>
+              <rect x={x} y={86 - h} width={52} height={h} rx={5} fill="url(#learn-bar)" />
+              <text x={x + 26} y={80 - h} textAnchor="middle" fontSize="11" fill="#4d443c" style={{ fontVariantNumeric: 'tabular-nums' }}>{r.value.toLocaleString('en-IN')}</text>
+              <text x={x + 26} y={100} textAnchor="middle" fontSize="11" fill="#4d443c">{r.year}</text>
+            </g>
+          )
+        })}
+        <line x1="16" y1="86" x2="224" y2="86" stroke="#cbbfae" strokeWidth="1" />
+      </svg>
+      <figcaption className="ui-muted" style={{ fontSize: 11.5, marginTop: 2 }}>
+        Passengers per year <SourceMark doc={refs} id={rows[0].ref} compact /> · <a href="references.html">all references</a>
+      </figcaption>
+    </figure>
+  )
+}
+
+export function LearnTab({ data, transit, refs }: Props) {
   if (!data) return <div className="ui-muted">Loading city information…</div>
 
   const orange = data.lines.find((l) => l.id === 'orange')
@@ -46,7 +89,15 @@ export function LearnTab({ data, transit }: Props) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <section>
-        <div className="ui-section-title" style={{ marginTop: 0 }}>What a digital twin is</div>
+        <div className="ui-section-title" style={{ marginTop: 0 }}>Why “the Orange City”</div>
+        <p style={{ fontSize: 13.5, lineHeight: 1.55, margin: 0 }}>
+          Nagpur is known across India as the Orange City because of its oranges. The Nagpur mandarin is a variety of the tangerine with a Geographical Indication tag, grown in the orchards around the city; the fruit gave the city its name and its identity.{' '}
+          <SourceMark doc={refs} id="wikipedia" />
+        </p>
+      </section>
+
+      <section>
+        <div className="ui-section-title">What a digital twin is</div>
         <p style={{ fontSize: 13.5, lineHeight: 1.55, margin: 0 }}>
           A digital twin is a living copy of a place that runs on a computer: it keeps the real shape of the streets and buildings, and adds simulation on top — moving trains, traffic, people and the light of the day. You can look, plan and learn from it without standing there.
         </p>
@@ -54,7 +105,7 @@ export function LearnTab({ data, transit }: Props) {
 
       <section>
         <div className="ui-section-title">What is real here, what is simulated</div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 12.5 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12.5 }}>
           <div>
             <strong>Real</strong>
             <ul style={{ margin: '4px 0 0', paddingLeft: 16 }}>
@@ -77,6 +128,26 @@ export function LearnTab({ data, transit }: Props) {
       </section>
 
       <section>
+        <div className="ui-section-title">Ridership, as the operator reports it</div>
+        <RidershipChart refs={refs} />
+      </section>
+
+      <section>
+        <div className="ui-section-title">Facts from the sources</div>
+        <ul style={{ margin: 0, paddingLeft: 0, fontSize: 12.5, lineHeight: 1.7, listStyle: 'none' }}>
+          {(refs?.facts ?? []).map((f) => (
+            <li key={f.id} style={{ marginBottom: 4 }}>
+              {f.label}: <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{typeof f.value === 'number' ? f.value.toLocaleString('en-IN') : f.value}</strong>{' '}
+              <SourceMark doc={refs} id={f.ref} compact />
+              {f.note ? <div className="ui-muted" style={{ fontSize: 11.5 }}>{f.note}</div> : null}
+            </li>
+          ))}
+          {facts.map((f, i) => <li key={`own-${i}`} style={{ marginBottom: 4 }}>{f}</li>)}
+        </ul>
+        <a href="references.html" style={{ fontSize: 12.5 }}>Every source and licence behind these facts →</a>
+      </section>
+
+      <section>
         <div className="ui-section-title">How it is made</div>
         <p style={{ fontSize: 13, lineHeight: 1.55, margin: '0 0 6px' }}>
           Open data goes through a tile maker, which writes small static files. A free web host hands them to your browser, where a worker builds the 3D and the simulation runs locally. Nothing is stored except in this browser.
@@ -90,13 +161,6 @@ export function LearnTab({ data, transit }: Props) {
             </figcaption>
           </figure>
         ))}
-      </section>
-
-      <section>
-        <div className="ui-section-title">Facts from the data</div>
-        <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12.5, lineHeight: 1.6 }}>
-          {facts.map((f, i) => <li key={i}>{f}</li>)}
-        </ul>
       </section>
 
       <section>
@@ -119,6 +183,10 @@ export function LearnTab({ data, transit }: Props) {
           <li>Metro names and opening dates: Wikipedia, CC BY-SA</li>
           <li>This app: MIT licence. Simulation. Not an official service of Maha Metro or the city.</li>
         </ul>
+        <a href="references.html" style={{ fontSize: 12.5, display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 4 }}>
+          <ExternalLink size={13} aria-hidden="true" /> References, dates and licences
+        </a>
+        <br />
         <a href="https://github.com/orangecitydigitaltwin" target="_blank" rel="noreferrer" style={{ fontSize: 12.5, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
           <ExternalLink size={13} aria-hidden="true" /> Contribute on GitHub
         </a>

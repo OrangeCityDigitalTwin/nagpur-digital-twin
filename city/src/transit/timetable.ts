@@ -116,6 +116,10 @@ export interface LineTimetable {
   tripSeconds: number
   /** Seconds from the first departure to the end of the terminus stop. */
   runSeconds: number
+  /** Departure minutes of the day per direction, from the open GTFS feed; absent directions keep the 10-minute headway. */
+  departureMinutes?: { up: number[]; down: number[] }
+  /** Station timings of the down direction from the feed; absent mirrors the up timings. */
+  downTimings?: StationTiming[]
 }
 
 export interface Timetable {
@@ -160,8 +164,9 @@ export interface TrainRun {
 
 /** The station timings for one direction: 'up' follows increasing km, 'down' decreasing. */
 export function directionTimings(line: LineTimetable, direction: Direction): StationTiming[] {
-  const timings = direction === 'up' ? line.stations : [...line.stations].reverse()
-  if (direction === 'up') return timings
+  if (direction === 'up') return line.stations
+  if (line.downTimings !== undefined) return line.downTimings
+  const timings = [...line.stations].reverse()
   // Shift the reversed timings so the run starts at 0 again.
   const last = timings[0]
   const span = last.arrive
@@ -171,13 +176,18 @@ export function directionTimings(line: LineTimetable, direction: Direction): Sta
   })
 }
 
+/** The departure minutes of the day for one direction: the feed's list when it matched, else the 10-minute headway. */
+export function departureMinutesFor(line: LineTimetable, direction: Direction): number[] {
+  return line.departureMinutes?.[direction] ?? serviceDepartureMinutes()
+}
+
 /** Every run of the India day `atMs` that is still on the track at that moment. */
 export function activeRuns(timetable: Timetable, atMs: number, dayOffset = 0): TrainRun[] {
   const dayStart = startOfIndiaDay(atMs) + dayOffset * 86_400_000
   const runs: TrainRun[] = []
   for (const line of timetable.lines) {
     for (const direction of ['up', 'down'] as Direction[]) {
-      for (const min of serviceDepartureMinutes()) {
+      for (const min of departureMinutesFor(line, direction)) {
         const startMs = dayStart + min * 60_000
         const endMs = startMs + line.runSeconds * 1000
         if (atMs >= startMs && atMs <= endMs) {
@@ -301,7 +311,7 @@ export function nextDepartures(timetable: Timetable, stationId: string, atMs: nu
         const idx = timings.findIndex(s => s.id === stationId)
         if (idx < 0) continue
         const terminus = direction === 'up' ? line.stations[line.stations.length - 1] : line.stations[0]
-        for (const min of serviceDepartureMinutes()) {
+        for (const min of departureMinutesFor(line, direction)) {
           const runStart = dayStart + min * 60_000
           const stationArrival = runStart + timings[idx].arrive * 1000
           if (stationArrival < atMs) continue

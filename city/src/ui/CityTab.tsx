@@ -2,6 +2,8 @@
 import { useState } from 'react'
 import type { Spot } from '../contract'
 import type { CityData, RawPlace } from './stand-in/data'
+import type { RefDoc } from './lib/references'
+import { SourceMark } from './SourceMark'
 
 const TYPE_LABEL: Record<string, string> = {
   hospital: 'Hospital',
@@ -23,6 +25,7 @@ const TYPE_LABEL: Record<string, string> = {
 
 interface Props {
   data: CityData | null
+  refs: RefDoc | null
   onFly(spot: Spot, title: string): void
   onTour(): void
 }
@@ -40,14 +43,28 @@ function PlaceRow({ place, onFly }: { place: RawPlace; onFly(spot: Spot, title: 
   )
 }
 
-export function CityTab({ data, onFly, onTour }: Props) {
+export function CityTab({ data, refs, onFly, onTour }: Props) {
   const [showAll, setShowAll] = useState(false)
   if (!data) return <div className="ui-muted">Loading city information…</div>
+  const cityFacts = (refs?.facts ?? []).filter((f) => ['buildings', 'opening', 'record-day'].includes(f.id))
   const landmarks = data.landmarks.filter((l) => showAll || ['historic', 'attraction', 'museum', 'zoo', 'theme_park', 'artwork', 'university', 'marketplace', 'aquarium'].includes(l.type))
   const districts = data.places.filter((pl) => pl.type === 'neighbourhood' || pl.type === 'suburb')
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       <button type="button" className="ui-primary" onClick={onTour}>Start a guided tour</button>
+      {cityFacts.length > 0 && (
+        <>
+          <div className="ui-section-title">Facts about the city</div>
+          <ul style={{ margin: '0 0 4px', paddingLeft: 16, fontSize: 12.5, lineHeight: 1.6 }}>
+            {cityFacts.map((f) => (
+              <li key={f.id}>
+                {f.label}: <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{typeof f.value === 'number' ? f.value.toLocaleString('en-IN') : f.value}</strong>{' '}
+                <SourceMark doc={refs} id={f.ref} compact />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <div className="ui-section-title">Landmarks</div>
       {landmarks.slice(0, 12).map((l, i) => <PlaceRow key={`${l.name}-${i}`} place={l} onFly={onFly} />)}
       {landmarks.length > 12 && (

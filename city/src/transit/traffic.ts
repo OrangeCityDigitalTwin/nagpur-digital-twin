@@ -2,9 +2,13 @@
  * Street life beside the viaduct: one merged ribbon mesh for the roads of the
  * corridor, and instanced auto rickshaws, cars, scooters and buses that drive
  * on the left of their road. Headlight glow switches on at night.
+ * Everything loads lazily on the first frame and any file that fails is left out;
+ * only vehicles and people near the camera are drawn.
  */
 import * as THREE from 'three'
-import { loadModel } from './models'
+import { fetchJson } from '../net'
+import { tryLoadModel } from './models'
+import { IST_OFFSET_MIN } from './timetable'
 
 export interface RoadRec {
   class: number
@@ -42,6 +46,8 @@ const HEAD_OFFSET: Record<VehicleKind, [number, number, number]> = {
 }
 /** Cap on the fleet so the draw and CPU cost stay small. */
 const FLEET_CAP = 420
+/** Vehicles and people are only drawn within this distance of the camera. */
+const NEAR_RADIUS = 1100
 /** Street lamps: one post every this many metres of major street, capped. */
 const LAMP_STEP = 15
 const LAMP_CAP = 240
@@ -85,7 +91,9 @@ interface RoadGeo {
 
 /** Daylight 0..1 from milliseconds of the India day, matching the dev sky. */
 export function daylightAt(nowMs: number): number {
-  const min = (nowMs % 86_400_000) / 60_000
+  // Minutes of the India day, not of the UTC day: 21:00 in Nagpur is 15:30 UTC.
+  const istMinutes = nowMs / 60_000 + IST_OFFSET_MIN
+  const min = ((istMinutes % 1440) + 1440) % 1440
   const dawn = Math.min(1, Math.max(0, (min - 330) / 120))
   const dusk = Math.min(1, Math.max(0, (1170 - min) / 120))
   return Math.min(dawn, dusk)
@@ -307,8 +315,12 @@ export interface Traffic {
   dispose: () => void
 }
 
-/** Loads the four vehicle models and the road file, then animates traffic. */
-export function createTraffic(parent: THREE.Object3D): Traffic {
+/**
+ * Loads the four vehicle models and the road file on the first update, then animates
+ * traffic. Vehicles and people far from the camera are hidden.
+ */
+export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera): Traffic {
+  const camPos = camera !== undefined ? camera.position : null
   let vehicles: Vehicle[] = []
   let roads: RoadGeo[] = []
   let records: RoadRec[] = []
@@ -332,6 +344,14 @@ export function createTraffic(parent: THREE.Object3D): Traffic {
   const tmpGlow = new THREE.Vector3(1, 1, 1)
   const up = new THREE.Vector3(0, 1, 0)
 
+  /** True when the point is close enough to the camera to be drawn. */
+  function nearCamera(x: number, z: number): boolean {
+    return camPos === null || Math.hypot(x - camPos.x, z - camPos.z) <= NEAR_RADIUS
+  }
+
+  /** A zero-scale matrix far below the city: the instance exists but draws nothing. */
+  const hideMatrix = new THREE.Matrix4()
+
   function writeInstances(night: boolean): void {
     const counts = new Map<VehicleKind, number>()
     vehicles.forEach((v, i) => {
@@ -339,6 +359,16 @@ export function createTraffic(parent: THREE.Object3D): Traffic {
       if (!mesh) return
       const road = roads[v.road]
       const at = sample(road, v.s)
+      if (!nearCamera(at.x, at.z)) {
+        const slot = counts.get(v.kind) ?? 0
+        tmpM.compose(tmpP.set(0, -500, 0), tmpQ.identity(), tmpS.set(0, 0, 0))
+        mesh.setMatrixAt(slot, tmpM)
+        counts.set(v.kind, slot + 1)
+        if (headMesh) headMesh.setMatrixAt(i, hideMatrix.copy(tmpM))
+        if (headPools) headPools.setMatrixAt(i, hideMatrix.copy(tmpM))
+        tmpS.set(1, 1, 1)
+        return
+      }
       const travelX = at.dx * v.dir
       const travelZ = at.dz * v.dir
       // Left-hand traffic: keep to the left of the travel direction.
@@ -379,9 +409,16 @@ export function createTraffic(parent: THREE.Object3D): Traffic {
       // Footpath on the given side, walking along the travel direction.
       const sideX = -travelZ * p.side
       const sideZ = travelX * p.side
-      tmpP.set(at.x + sideX * verge, 0, at.z + sideZ * verge)
-      tmpQ.setFromAxisAngle(up, Math.atan2(-travelX, -travelZ))
-      tmpM.compose(tmpP, tmpQ, tmpS)
+      const px = at.x + sideX * verge
+      const pz = at.z + sideZ * verge
+      if (!nearCamera(px, pz)) {
+        tmpM.compose(tmpP.set(0, -500, 0), tmpQ.identity(), tmpS.set(0, 0, 0))
+        tmpS.set(1, 1, 1)
+      } else {
+        tmpP.set(px, 0, pz)
+        tmpQ.setFromAxisAngle(up, Math.atan2(-travelX, -travelZ))
+        tmpM.compose(tmpP, tmpQ, tmpS)
+      }
       if (pedBodies) pedBodies.setMatrixAt(i, tmpM)
       if (pedHeads) pedHeads.setMatrixAt(i, tmpM)
     })
@@ -460,19 +497,21 @@ export function createTraffic(parent: THREE.Object3D): Traffic {
   }
 
   async function init(): Promise<void> {
-    const [models, file] = await Promise.all([
-      Promise.all(KIND_ORDER.map(kind => loadModel(MODEL_FOR[kind]))),
-      fetch(`${import.meta.env.BASE_URL}data/roads-corridor.json`).then(r => r.json() as Promise<RoadsFile>),
-    ])
+    // A road file that fails to load leaves the streets empty instead of erroring.
+    const file = await fetchJson<RoadsFile>(`${import.meta.env.BASE_URL}data/roads-corridor.json`)
+    if (file === null || !Array.isArray(file.roads)) return
     records = file.roads
     roads = records.map(prepareRoad)
     vehicles = buildFleet(roads, records)
     roadMesh = buildRoadMesh(roads, records)
     parent.add(roadMesh)
-    KIND_ORDER.forEach(kind => {
+    const models = await Promise.all(KIND_ORDER.map(kind => tryLoadModel(MODEL_FOR[kind])))
+    KIND_ORDER.forEach((kind, ki) => {
+      const root = models[ki]
+      if (root === undefined) return
       const count = vehicles.filter(v => v.kind === kind).length
       if (count === 0) return
-      const geo = bakeVehicle(models[KIND_ORDER.indexOf(kind)])
+      const geo = bakeVehicle(root)
       const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15 })
       const mesh = new THREE.InstancedMesh(geo, mat, count)
       mesh.castShadow = true
@@ -557,7 +596,18 @@ export function createTraffic(parent: THREE.Object3D): Traffic {
     if (lampPools !== null) parent.add(lampPools)
   }
 
+  /** init runs on the first frame, so the city is never held back by traffic. */
+  let started = false
+  let readyResolve: () => void = () => undefined
+  const ready = new Promise<void>(resolve => { readyResolve = resolve })
+  function start(): void {
+    if (started) return
+    started = true
+    void init().catch(() => undefined).then(readyResolve)
+  }
+
   function update(nowMs: number): void {
+    start()
     const dt = lastNow < 0 ? 0 : Math.min(2, Math.max(0, (nowMs - lastNow) / 1000))
     lastNow = nowMs
     const night = daylightAt(nowMs) < 0.45
@@ -640,5 +690,5 @@ export function createTraffic(parent: THREE.Object3D): Traffic {
     }
   }
 
-  return { update, ready: init(), dispose }
+  return { update, ready, dispose }
 }

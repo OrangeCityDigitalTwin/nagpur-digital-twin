@@ -13,7 +13,8 @@
     "build": "tsc --noEmit -p city && vite build city",
     "preview": "vite preview --config city/vite.config.ts city --port 4173",
     "test": "vitest run --root city",
-    "typecheck": "tsc --noEmit -p city"
+    "typecheck": "tsc --noEmit -p city",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "three": "0.188.0",

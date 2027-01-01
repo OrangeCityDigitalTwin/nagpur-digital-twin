@@ -9,14 +9,16 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { StationInfo, TrainInfo, World } from '../contract'
 import { buildPolyline, pointAtExtended, type Polyline } from './path'
-import { activeRuns, HEADWAY_MIN, loadAt, positionAt, type LineTimetable, type MetroData, type Timetable } from './timetable'
-import { loadModel, model } from './models'
+import { activeRuns, HEADWAY_MIN, loadAt, positionAt, type LineTimetable, type MetroData, type StationTiming, type Timetable } from './timetable'
+import { model, tryLoadModel } from './models'
 import { createTraffic, daylightAt } from './traffic'
 
 /** One car plus its gangway gap: three of them make a train. */
 export const CAR_STEP = 13.5
 /** Deck segments are placed every this many metres, divided evenly along the line. */
 const DECK_TARGET = 30
+/** Metres between parapet marker lights on the viaduct. */
+const DECK_LIGHT_STEP = 35
 /** Track height at at-grade stations, metres above ground. */
 const GRADE_HEIGHT = 0.5
 /** Platform surface sits this far above the rail top. */
@@ -27,6 +29,8 @@ const ELEVATED_HEIGHT = [10.5, 14.5]
 const RAIL_RISE = 0.16
 /** How far a door panel slides when fully open. */
 const DOOR_SLIDE = 1.3
+/** Platform people are drawn only while the camera is within this many metres of a station. */
+const PEOPLE_RADIUS = 700
 
 interface LineScene {
   line: LineTimetable
@@ -34,29 +38,38 @@ interface LineScene {
   color: THREE.Color
   height: number
   meshes: THREE.Object3D[]
+  /** Model-backed meshes only: rebuilt with the real files as they arrive. */
+  modelMeshes: THREE.Object3D[]
+  nameBoardMesh: THREE.InstancedMesh | null
+  nameBoardMat: THREE.MeshStandardMaterial | null
+  nameBoardStations: (StationInfo | undefined)[]
   headMesh: THREE.InstancedMesh | null
   midMesh: THREE.InstancedMesh | null
   doorPosMesh: THREE.InstancedMesh | null
   doorNegMesh: THREE.InstancedMesh | null
   lightMesh: THREE.InstancedMesh | null
   glowMesh: THREE.InstancedMesh | null
+  midGlowMesh: THREE.InstancedMesh | null
   signMesh: THREE.InstancedMesh | null
   signStripeMesh: THREE.InstancedMesh | null
   peopleMesh: THREE.InstancedMesh | null
   signalMesh: THREE.InstancedMesh | null
   signalLightMesh: THREE.InstancedMesh | null
   lightsMesh: THREE.Mesh | null
+  deckLightsMesh: THREE.Mesh | null
   headCapacity: number
   midCapacity: number
   doorCapacity: number
   lightCapacity: number
   glowCapacity: number
+  midGlowCapacity: number
   headCount: number
   midCount: number
   doorPosCount: number
   doorNegCount: number
   lightCount: number
   glowCount: number
+  midGlowCount: number
   headRuns: (TrainInfo | undefined)[]
   midRuns: (TrainInfo | undefined)[]
   signStations: (StationInfo | undefined)[]
@@ -155,6 +168,29 @@ function colorize(geo: THREE.BufferGeometry, color: THREE.Color): THREE.BufferGe
   return flat
 }
 
+/** Shrinks the font until the text fits the cell, then draws it centred. */
+function fitText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxWidth: number, size: number): void {
+  let px = size
+  for (; px > 16; px -= 4) {
+    ctx.font = `600 ${px}px sans-serif`
+    if (ctx.measureText(text).width <= maxWidth) break
+  }
+  ctx.fillStyle = '#2b2620'
+  ctx.fillText(text, x, y)
+}
+
+/** One atlas cell: white board, line-coloured band, station name in English and Marathi. */
+function drawNameCell(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, name: string, nameMr: string, color: THREE.Color): void {
+  ctx.fillStyle = '#f7f4ec'
+  ctx.fillRect(x, y, w, h)
+  ctx.fillStyle = `#${color.getHexString()}`
+  ctx.fillRect(x, y, w, 16)
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  fitText(ctx, name, x + w / 2, y + h * 0.38, w - 40, 64)
+  if (nameMr !== '') fitText(ctx, nameMr, x + w / 2, y + h * 0.74, w - 40, 56)
+}
+
 /** Builds one deck segment with its pier, or a plain at-grade track slab. */
 function addTrackPiece(ls: LineScene, geos: THREE.BufferGeometry[], midMetres: number, segLen: number): void {
   const tp = pointAtExtended(ls.poly, midMetres)
@@ -162,25 +198,39 @@ function addTrackPiece(ls: LineScene, geos: THREE.BufferGeometry[], midMetres: n
   const yaw = Math.atan2(tp.tx, tp.tz)
   if (h > 1.2) {
     const template = model('pier-deck')
-    if (template === undefined) return
-    const inst = template.clone(true)
-    inst.position.set(tp.x, h, tp.z)
-    inst.rotation.y = yaw
-    // Stretch the pier so its base meets the ground: the pier spans 12 m locally.
-    const pier = inst.getObjectByName('pier')
-    if (pier !== null && pier !== undefined) pier.scale.y = Math.max(0.05, (h - 1.4) / 12)
-    inst.updateMatrixWorld(true)
-    inst.traverse(obj => {
-      const mesh = obj as THREE.Mesh
-      if (mesh.isMesh) geos.push(bakePart(mesh, meshColor(mesh, null)))
-    })
+    if (template !== undefined) {
+      const inst = template.clone(true)
+      inst.position.set(tp.x, h, tp.z)
+      inst.rotation.y = yaw
+      // Stretch the pier so its base meets the ground: the pier spans 12 m locally.
+      const pier = inst.getObjectByName('pier')
+      if (pier !== null && pier !== undefined) pier.scale.y = Math.max(0.05, (h - 1.4) / 12)
+      inst.updateMatrixWorld(true)
+      inst.traverse(obj => {
+        const mesh = obj as THREE.Mesh
+        if (mesh.isMesh) geos.push(bakePart(mesh, meshColor(mesh, null)))
+      })
+      return
+    }
+    // Until the Blender viaduct arrives: a plain deck slab on two piers.
+    const deck = new THREE.BoxGeometry(8.6, 1.2, segLen + 0.4)
+    deck.rotateY(yaw)
+    deck.translate(tp.x, h - 0.6, tp.z)
+    geos.push(colorize(deck, new THREE.Color('#d5ccbb')))
+    const pierH = Math.max(0.5, h - 1.2)
+    for (const side of [-3.0, 3.0]) {
+      const pier = new THREE.BoxGeometry(1.8, pierH, 2.4)
+      pier.rotateY(yaw)
+      pier.translate(tp.x + tp.tz * side, pierH / 2, tp.z - tp.tx * side)
+      geos.push(colorize(pier, new THREE.Color('#c2b8a6')))
+    }
     return
   }
   // At-grade: a concrete slab with two rails, top at the track height.
   const slab = new THREE.BoxGeometry(8.6, 1.0, segLen)
   slab.rotateY(yaw)
   slab.translate(tp.x, h - 0.5, tp.z)
-  geos.push(colorize(slab, new THREE.Color('#b9b6ad')))
+  geos.push(colorize(slab, new THREE.Color('#d5ccbb')))
   for (const side of [-0.75, 0.75]) {
     const rail = new THREE.BoxGeometry(0.14, 0.16, segLen)
     rail.rotateY(yaw)
@@ -190,7 +240,7 @@ function addTrackPiece(ls: LineScene, geos: THREE.BufferGeometry[], midMetres: n
 }
 
 export function createTransitScene(world: World, data: MetroData, timetable: Timetable): TransitScene {
-  const traffic = createTraffic(world.scene)
+  const traffic = createTraffic(world.scene, world.camera)
   const lines: LineScene[] = timetable.lines.map((lt, index) => {
     const source = data.lines.find(d => d.id === lt.id) ?? data.lines[index]
     const poly = buildPolyline((source?.points ?? []).map(p => ({ x: p[0], z: p[1] })))
@@ -200,9 +250,11 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       color: new THREE.Color(lt.color),
       height: ELEVATED_HEIGHT[index] ?? 10.5 + 4 * index,
       meshes: [],
-      headMesh: null, midMesh: null, doorPosMesh: null, doorNegMesh: null, lightMesh: null, glowMesh: null, signMesh: null, signStripeMesh: null, peopleMesh: null, signalMesh: null, signalLightMesh: null, lightsMesh: null,
-      headCapacity: 0, midCapacity: 0, doorCapacity: 0, lightCapacity: 0, glowCapacity: 0,
-      headCount: 0, midCount: 0, doorPosCount: 0, doorNegCount: 0, lightCount: 0, glowCount: 0,
+      modelMeshes: [],
+      nameBoardMesh: null, nameBoardMat: null, nameBoardStations: [],
+      headMesh: null, midMesh: null, doorPosMesh: null, doorNegMesh: null, lightMesh: null, glowMesh: null, midGlowMesh: null, signMesh: null, signStripeMesh: null, peopleMesh: null, signalMesh: null, signalLightMesh: null, lightsMesh: null, deckLightsMesh: null,
+      headCapacity: 0, midCapacity: 0, doorCapacity: 0, lightCapacity: 0, glowCapacity: 0, midGlowCapacity: 0,
+      headCount: 0, midCount: 0, doorPosCount: 0, doorNegCount: 0, lightCount: 0, glowCount: 0, midGlowCount: 0,
       headRuns: [], midRuns: [], signStations: [],
     }
   })
@@ -229,10 +281,10 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     for (let i = 0; i < segCount; i++) addTrackPiece(ls, geos, (i + 0.5) * segLen, segLen)
     // Stations: the template is centred on the track, platforms on both sides.
     const stationTemplate = model('station-elevated')
-    if (stationTemplate !== undefined) {
-      for (const s of ls.line.stations) {
-        const tp = pointAtExtended(ls.poly, s.km * 1000)
-        const h = heightAtKm(ls, s.km)
+    for (const s of ls.line.stations) {
+      const tp = pointAtExtended(ls.poly, s.km * 1000)
+      const h = heightAtKm(ls, s.km)
+      if (stationTemplate !== undefined) {
         const st = stationTemplate.clone(true)
         st.position.set(s.x, h + PLATFORM_RISE, s.z)
         st.rotation.y = Math.atan2(tp.tx, tp.tz)
@@ -246,8 +298,14 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
             if (mesh.name.endsWith('door')) mesh.position.y = 1.3 - (h + PLATFORM_RISE)
             else mesh.scale.y = towerScale
           }
-          geos.push(bakePart(mesh, meshColor(mesh, ls.color)))
+          // The canopy eaves and the entrance fascia carry the line colour, so every
+          // station reads as part of its line from the approach instead of a grey shed.
+          const tint = mesh.name.startsWith('eave') || mesh.name.startsWith('fascia') ? ls.color : meshColor(mesh, ls.color)
+          geos.push(bakePart(mesh, tint))
         })
+      } else {
+        // Until the Blender station arrives: a plain platform, canopy and towers.
+        addSimpleStation(ls, geos, s)
       }
     }
     const merged = mergeGeometries(geos, false)
@@ -255,9 +313,42 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     const mesh = new THREE.Mesh(merged, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.05 }))
     mesh.castShadow = true
     mesh.receiveShadow = true
-    ls.meshes.push(mesh)
+    ls.modelMeshes.push(mesh)
     world.scene.add(mesh)
-    buildStationLights(ls)
+  }
+
+  /** A plain platform, canopy and stair towers until the Blender station model arrives. */
+  function addSimpleStation(ls: LineScene, geos: THREE.BufferGeometry[], s: StationTiming): void {
+    const tp = pointAtExtended(ls.poly, s.km * 1000)
+    const h = heightAtKm(ls, s.km)
+    const yaw = Math.atan2(tp.tx, tp.tz)
+    const base = h + PLATFORM_RISE
+    const concrete = new THREE.Color('#d5ccbb')
+    const steel = new THREE.Color('#8f979e')
+    const plat = new THREE.BoxGeometry(52, 1, 11)
+    plat.rotateY(yaw)
+    plat.translate(s.x, base - 0.5, s.z)
+    geos.push(colorize(plat, concrete))
+    const roof = new THREE.BoxGeometry(54, 0.4, 13)
+    roof.rotateY(yaw)
+    roof.translate(s.x, base + 5.3, s.z)
+    geos.push(colorize(roof, ls.color))
+    for (const along of [-24, -8, 8, 24]) {
+      for (const side of [-4.5, 4.5]) {
+        const col = new THREE.BoxGeometry(0.5, 5.3, 0.5)
+        col.rotateY(yaw)
+        col.translate(s.x + tp.tx * along + tp.tz * side, base + 2.65, s.z + tp.tz * along - tp.tx * side)
+        geos.push(colorize(col, steel))
+      }
+    }
+    if (h <= 1.2) return
+    const towerH = Math.max(1, base)
+    for (const along of [-26, 26]) {
+      const tower = new THREE.BoxGeometry(5, towerH, 6)
+      tower.rotateY(yaw)
+      tower.translate(s.x + tp.tx * along, towerH / 2, s.z + tp.tz * along)
+      geos.push(colorize(tower, concrete))
+    }
   }
 
   /** Warm glow under each station canopy and along both platform edges, lit at night. */
@@ -269,9 +360,11 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       const px = s.x
       const pz = s.z
       const yaw = Math.atan2(tp.tx, tp.tz)
-      geos.push(lightBox(0.35, 0.12, 34, px, h + PLATFORM_RISE + 5.5, pz, yaw))
-      geos.push(lightBox(0.16, 0.12, 45, px + tp.tz * 2.6, h + PLATFORM_RISE + 0.1, pz - tp.tx * 2.6, yaw))
-      geos.push(lightBox(0.16, 0.12, 45, px - tp.tz * 2.6, h + PLATFORM_RISE + 0.1, pz + tp.tx * 2.6, yaw))
+      geos.push(lightBox(0.5, 0.18, 34, px, h + PLATFORM_RISE + 4.9, pz, yaw))
+      geos.push(lightBox(0.3, 0.2, 47, px + tp.tz * 2.6, h + PLATFORM_RISE + 0.12, pz - tp.tx * 2.6, yaw))
+      geos.push(lightBox(0.3, 0.2, 47, px - tp.tz * 2.6, h + PLATFORM_RISE + 0.12, pz + tp.tx * 2.6, yaw))
+      geos.push(lightBox(0.25, 0.16, 40, px + tp.tz * 6.6, h + PLATFORM_RISE + 4.6, pz - tp.tx * 6.6, yaw))
+      geos.push(lightBox(0.25, 0.16, 40, px - tp.tz * 6.6, h + PLATFORM_RISE + 4.6, pz + tp.tx * 6.6, yaw))
     }
     const lightsGeo = mergeGeometries(geos, false)
     if (lightsGeo === null) return
@@ -279,6 +372,30 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     ls.lightsMesh.name = 'station-lights'
     ls.meshes.push(ls.lightsMesh)
     world.scene.add(ls.lightsMesh)
+  }
+
+  /**
+   * Small warm marker lights on both parapets of every elevated stretch, every 35 m:
+   * at night the viaduct reads as a lit ribbon instead of a dark band. At-grade
+   * track keeps its street lights instead.
+   */
+  function buildDeckLights(ls: LineScene): void {
+    const geos: THREE.BufferGeometry[] = []
+    for (let m = 20; m < ls.poly.length; m += DECK_LIGHT_STEP) {
+      const h = heightAtKm(ls, m / 1000)
+      if (h <= 1.2) continue
+      const tp = pointAtExtended(ls.poly, m)
+      const yaw = Math.atan2(tp.tx, tp.tz)
+      for (const side of [-4.05, 4.05]) {
+        geos.push(lightBox(0.34, 0.24, 2.4, tp.x + tp.tz * side, h + 1.22, tp.z - tp.tx * side, yaw))
+      }
+    }
+    const geo = mergeGeometries(geos, false)
+    if (geo === null) return
+    ls.deckLightsMesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#ffd9a0' }))
+    ls.deckLightsMesh.name = 'deck-lights'
+    ls.meshes.push(ls.deckLightsMesh)
+    world.scene.add(ls.deckLightsMesh)
   }
 
   function lightBox(w: number, h: number, d: number, x: number, y: number, z: number, yaw: number): THREE.BufferGeometry {
@@ -296,38 +413,77 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
   function buildTrains(ls: LineScene): void {
     const head = model('metro-car-head')
     const mid = model('metro-car-middle')
-    if (head === undefined || mid === undefined) return
-    const headCarve = carveCar(head, ls.color)
-    const midCarve = carveCar(mid, ls.color)
-    const headGeo = mergeGeometries(headCarve.staticParts, false)
-    const midGeo = mergeGeometries(midCarve.staticParts, false)
-    const doorPosGeo = headCarve.doorPosParts.length > 0 ? mergeGeometries([...headCarve.doorPosParts, ...midCarve.doorPosParts], false) : null
-    const doorNegGeo = headCarve.doorNegParts.length > 0 ? mergeGeometries([...headCarve.doorNegParts, ...midCarve.doorNegParts], false) : null
-    const lightGeo = mergeGeometries(headCarve.lightParts, false)
-    const glowGeo = mergeGeometries(headCarve.glowParts, false)
-    if (headGeo === null || midGeo === null || lightGeo === null || glowGeo === null) return
+    let headGeo: THREE.BufferGeometry | null = null
+    let midGeo: THREE.BufferGeometry | null = null
+    let doorPosGeo: THREE.BufferGeometry | null = null
+    let doorNegGeo: THREE.BufferGeometry | null = null
+    let lightGeo: THREE.BufferGeometry | null = null
+    let glowGeo: THREE.BufferGeometry | null = null
+    let midGlowGeo: THREE.BufferGeometry | null = null
+    if (head !== undefined && mid !== undefined) {
+      const headCarve = carveCar(head, ls.color)
+      const midCarve = carveCar(mid, ls.color)
+      headGeo = mergeGeometries(headCarve.staticParts, false)
+      midGeo = mergeGeometries(midCarve.staticParts, false)
+      doorPosGeo = headCarve.doorPosParts.length > 0 ? mergeGeometries([...headCarve.doorPosParts, ...midCarve.doorPosParts], false) : null
+      doorNegGeo = headCarve.doorNegParts.length > 0 ? mergeGeometries([...headCarve.doorNegParts, ...midCarve.doorNegParts], false) : null
+      // Only the cab car has headlights; the middle car carries its own window glow.
+      lightGeo = headCarve.lightParts.length > 0 ? mergeGeometries(headCarve.lightParts, false) : null
+      glowGeo = headCarve.glowParts.length > 0 ? mergeGeometries(headCarve.glowParts, false) : null
+      midGlowGeo = midCarve.glowParts.length > 0 ? mergeGeometries(midCarve.glowParts, false) : null
+    } else {
+      // Until the Blender cars arrive: plain box cars with the line colour.
+      headGeo = simpleCar(ls.color, true)
+      midGeo = simpleCar(ls.color, false)
+    }
+    if (headGeo === null || midGeo === null) return
     // Room for every train the headway can put on the line at once, plus margin.
-    ls.headCapacity = 2 * (2 * Math.ceil(ls.line.runSeconds / (HEADWAY_MIN * 60)) + 2)
-    ls.midCapacity = ls.headCapacity / 2
-    ls.doorCapacity = ls.headCapacity
-    ls.lightCapacity = ls.headCapacity
-    ls.glowCapacity = ls.headCapacity
+    // Worst case: a run stays active for runSeconds, so departures within one
+    // run length overlap — two directions times (runSeconds / headway + 1), plus slack.
+    const maxRuns = 2 * (Math.ceil(ls.line.runSeconds / (HEADWAY_MIN * 60)) + 1) + 2
+    ls.headCapacity = 2 * maxRuns + 2
+    ls.midCapacity = maxRuns + 2
+    ls.doorCapacity = 3 * maxRuns + 3
+    ls.lightCapacity = maxRuns + 2
+    ls.glowCapacity = maxRuns + 2
+    ls.midGlowCapacity = maxRuns + 2
     const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.15 })
     const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true })
     ls.headMesh = new THREE.InstancedMesh(headGeo, bodyMat, ls.headCapacity)
     ls.midMesh = new THREE.InstancedMesh(midGeo, bodyMat, ls.midCapacity)
-    ls.lightMesh = new THREE.InstancedMesh(lightGeo, lightMat, ls.lightCapacity)
-    ls.glowMesh = new THREE.InstancedMesh(glowGeo, lightMat, ls.glowCapacity)
+    if (lightGeo !== null) ls.lightMesh = new THREE.InstancedMesh(lightGeo, lightMat, ls.lightCapacity)
+    if (glowGeo !== null) ls.glowMesh = new THREE.InstancedMesh(glowGeo, lightMat, ls.glowCapacity)
+    if (midGlowGeo !== null) ls.midGlowMesh = new THREE.InstancedMesh(midGlowGeo, lightMat, ls.midGlowCapacity)
     if (doorPosGeo !== null) ls.doorPosMesh = new THREE.InstancedMesh(doorPosGeo, bodyMat, ls.doorCapacity)
     if (doorNegGeo !== null) ls.doorNegMesh = new THREE.InstancedMesh(doorNegGeo, bodyMat, ls.doorCapacity)
-    for (const m of [ls.headMesh, ls.midMesh, ls.doorPosMesh, ls.doorNegMesh, ls.lightMesh, ls.glowMesh]) {
+    for (const m of [ls.headMesh, ls.midMesh, ls.doorPosMesh, ls.doorNegMesh, ls.lightMesh, ls.glowMesh, ls.midGlowMesh]) {
       if (m === null) continue
       m.castShadow = true
       m.frustumCulled = false
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+      ls.modelMeshes.push(m)
       ls.meshes.push(m)
       world.scene.add(m)
     }
+  }
+
+  /** A plain box car with a stripe in the line colour, used until the Blender car arrives. */
+  function simpleCar(color: THREE.Color, nose: boolean): THREE.BufferGeometry | null {
+    const parts: THREE.BufferGeometry[] = []
+    const body = new THREE.BoxGeometry(12.4, 3.1, 2.9)
+    body.translate(0, 1.75, 0)
+    parts.push(colorize(body, new THREE.Color('#d8d4c9')))
+    const stripe = new THREE.BoxGeometry(12.44, 0.5, 2.94)
+    stripe.translate(0, 1.9, 0)
+    parts.push(colorize(stripe, color))
+    if (nose) {
+      const cab = new THREE.BoxGeometry(1.8, 2.2, 2.94)
+      cab.translate(5.6, 1.5, 0)
+      parts.push(colorize(cab, new THREE.Color('#8a8f96')))
+    }
+    const merged = mergeGeometries(parts, false)
+    for (const p of parts) p.dispose()
+    return merged
   }
 
   /** Name boards at both ends of every platform: white board, line-coloured stripe. */
@@ -367,6 +523,69 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     ls.meshes.push(ls.signMesh, ls.signStripeMesh)
     world.scene.add(ls.signMesh)
     world.scene.add(ls.signStripeMesh)
+  }
+
+  /**
+   * Name boards at the roof edge and the entrance of every station, in English and
+   * Marathi: one instanced mesh per line, with the cell of the canvas atlas chosen by
+   * a per-instance UV offset added in a patched vertex shader.
+   */
+  function buildNameBoards(ls: LineScene): void {
+    const sts = ls.line.stations
+    if (sts.length === 0) return
+    const cols = 4
+    const rows = Math.ceil(sts.length / cols)
+    const cellW = 512
+    const cellH = 160
+    const canvas = document.createElement('canvas')
+    canvas.width = cols * cellW
+    canvas.height = rows * cellH
+    const ctx = canvas.getContext('2d')
+    if (ctx === null) return
+    sts.forEach((s, i) => drawNameCell(ctx, (i % cols) * cellW, Math.floor(i / cols) * cellH, cellW, cellH, s.name, s.nameMr, ls.color))
+    const texture = new THREE.CanvasTexture(canvas)
+    texture.colorSpace = THREE.SRGBColorSpace
+    const count = sts.length * 4
+    const offsets = new Float32Array(count * 2)
+    for (let i = 0; i < count; i++) {
+      const cell = Math.floor(i / 4)
+      offsets[i * 2] = (cell % cols) / cols
+      offsets[i * 2 + 1] = (rows - 1 - Math.floor(cell / cols)) / rows
+    }
+    const geo = new THREE.PlaneGeometry(12, 3.6)
+    geo.setAttribute('aAtlasOffset', new THREE.InstancedBufferAttribute(offsets, 2))
+    const mat = new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: '#ffffff', emissiveIntensity: 0.5, roughness: 0.6, metalness: 0.05 })
+    mat.onBeforeCompile = shader => {
+      shader.vertexShader = 'attribute vec2 aAtlasOffset;\n' + shader.vertexShader.replace(
+        '#include <uv_vertex>',
+        '#include <uv_vertex>\n\tvMapUv += aAtlasOffset;\n\t#ifdef USE_EMISSIVEMAP\n\t\tvEmissiveMapUv += aAtlasOffset;\n\t#endif',
+      )
+    }
+    ls.nameBoardMat = mat
+    ls.nameBoardMesh = new THREE.InstancedMesh(geo, mat, count)
+    ls.nameBoardMesh.frustumCulled = false
+    ls.nameBoardStations = sts.flatMap(s => {
+      const info: StationInfo = { id: s.id, line: ls.line.id, name: s.name, nameMr: s.nameMr, km: s.km, at: { x: s.x, z: s.z } }
+      return [info, info, info, info]
+    })
+    sts.forEach((s, i) => {
+      const tp = pointAtExtended(ls.poly, s.km * 1000)
+      const h = heightAtKm(ls, s.km)
+      const yaw = Math.atan2(tp.tx, tp.tz)
+      const roofY = h + PLATFORM_RISE + 4.2
+      const spots = [
+        { x: s.x + tp.tx * 25.4, y: roofY, z: s.z + tp.tz * 25.4, yaw },
+        { x: s.x - tp.tx * 25.4, y: roofY, z: s.z - tp.tz * 25.4, yaw: yaw + Math.PI },
+        { x: s.x + tp.tx * 31.5, y: 2.8, z: s.z + tp.tz * 31.5, yaw },
+        { x: s.x - tp.tx * 31.5, y: 2.8, z: s.z - tp.tz * 31.5, yaw: yaw + Math.PI },
+      ]
+      spots.forEach((sp, j) => {
+        tmpMatrix.compose(tmpVec.set(sp.x, sp.y, sp.z), tmpQuat.setFromEuler(tmpEuler.set(0, sp.yaw, 0)), tmpScale)
+        ls.nameBoardMesh?.setMatrixAt(i * 4 + j, tmpMatrix)
+      })
+    })
+    ls.meshes.push(ls.nameBoardMesh)
+    world.scene.add(ls.nameBoardMesh)
   }
 
   /** A few people waiting on each platform, coloured like city clothing. */
@@ -459,6 +678,7 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       ls.doorNegCount = 0
       ls.lightCount = 0
       ls.glowCount = 0
+      ls.midGlowCount = 0
       for (let i = 0; i < ls.headRuns.length; i++) ls.headRuns[i] = undefined
       for (let i = 0; i < ls.midRuns.length; i++) ls.midRuns[i] = undefined
     }
@@ -514,13 +734,19 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
           ls.doorNegMesh.setMatrixAt(ls.doorNegCount, tmpMatrix2)
           ls.doorNegCount++
         }
-        if (ls.lightMesh !== null && ls.lightCount < ls.lightCapacity) {
-          ls.lightMesh.setMatrixAt(ls.lightCount, tmpMatrix)
-          ls.lightCount++
-        }
-        if (ls.glowMesh !== null && ls.glowCount < ls.glowCapacity) {
-          ls.glowMesh.setMatrixAt(ls.glowCount, tmpMatrix)
-          ls.glowCount++
+        if (isHead) {
+          // Headlights and window glow belong to the cab car only.
+          if (ls.lightMesh !== null && ls.lightCount < ls.lightCapacity) {
+            ls.lightMesh.setMatrixAt(ls.lightCount, tmpMatrix)
+            ls.lightCount++
+          }
+          if (ls.glowMesh !== null && ls.glowCount < ls.glowCapacity) {
+            ls.glowMesh.setMatrixAt(ls.glowCount, tmpMatrix)
+            ls.glowCount++
+          }
+        } else if (ls.midGlowMesh !== null && ls.midGlowCount < ls.midGlowCapacity) {
+          ls.midGlowMesh.setMatrixAt(ls.midGlowCount, tmpMatrix)
+          ls.midGlowCount++
         }
         if (i === 0) {
           // The group transform is only read by the follow camera, which takes the
@@ -533,14 +759,20 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       }
       next.push(info)
     }
+    const cam = world.camera.position
+    const night = daylightAt(nowMs) < 0.5
     for (const ls of lines) {
       if (ls.headMesh !== null) { ls.headMesh.count = ls.headCount; ls.headMesh.instanceMatrix.needsUpdate = true }
       if (ls.midMesh !== null) { ls.midMesh.count = ls.midCount; ls.midMesh.instanceMatrix.needsUpdate = true }
       if (ls.doorPosMesh !== null) { ls.doorPosMesh.count = ls.doorPosCount; ls.doorPosMesh.instanceMatrix.needsUpdate = true }
       if (ls.doorNegMesh !== null) { ls.doorNegMesh.count = ls.doorNegCount; ls.doorNegMesh.instanceMatrix.needsUpdate = true }
       if (ls.lightMesh !== null) { ls.lightMesh.count = ls.lightCount; ls.lightMesh.instanceMatrix.needsUpdate = true }
-      if (ls.glowMesh !== null) { ls.glowMesh.count = ls.glowCount; ls.glowMesh.instanceMatrix.needsUpdate = true; ls.glowMesh.visible = daylightAt(nowMs) < 0.5 }
-      if (ls.lightsMesh !== null) ls.lightsMesh.visible = daylightAt(nowMs) < 0.5
+      if (ls.glowMesh !== null) { ls.glowMesh.count = ls.glowCount; ls.glowMesh.instanceMatrix.needsUpdate = true; ls.glowMesh.visible = night }
+      if (ls.midGlowMesh !== null) { ls.midGlowMesh.count = ls.midGlowCount; ls.midGlowMesh.instanceMatrix.needsUpdate = true; ls.midGlowMesh.visible = night }
+      if (ls.lightsMesh !== null) ls.lightsMesh.visible = night
+      if (ls.deckLightsMesh !== null) ls.deckLightsMesh.visible = night
+      if (ls.nameBoardMat !== null) ls.nameBoardMat.emissiveIntensity = night ? 0.55 : 0.12
+      if (ls.peopleMesh !== null) ls.peopleMesh.visible = ls.line.stations.some(s => Math.hypot(s.x - cam.x, s.z - cam.z) < PEOPLE_RADIUS)
     }
     for (const [id, obj] of trainObjects) {
       if (!active.has(id)) {
@@ -563,8 +795,9 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
             return { kind: 'train', id: info.id, title: `Train ${info.from} – ${info.to}`, lines: [info.line], at }
           }
         }
-        if (hit === ls.signMesh) {
-          const s = ls.signStations[instance]
+        if (hit === ls.signMesh || hit === ls.nameBoardMesh) {
+          const arr = hit === ls.signMesh ? ls.signStations : ls.nameBoardStations
+          const s = arr[instance]
           if (s !== undefined) {
             return { kind: 'station', id: s.id, title: `${s.name} (${s.nameMr})`, lines: [s.line], at }
           }
@@ -574,21 +807,54 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     })
   }
 
+  /** Removes the model-backed meshes so they can be rebuilt with the real files. */
+  function clearModelMeshes(ls: LineScene): void {
+    for (const m of ls.modelMeshes) {
+      m.removeFromParent()
+      disposeMeshObject(m)
+    }
+    ls.modelMeshes = []
+  }
+
+  function disposeMeshObject(m: THREE.Object3D): void {
+    const mesh = m as THREE.Mesh
+    if (mesh.geometry !== undefined) mesh.geometry.dispose()
+    const mat = mesh.material
+    if (Array.isArray(mat)) for (const mm of mat) mm.dispose()
+    else if (mat !== undefined) mat.dispose()
+  }
+
+  function buildAll(): void {
+    for (const ls of lines) {
+      buildStatic(ls)
+      buildStationLights(ls)
+      buildDeckLights(ls)
+      buildTrains(ls)
+      buildSigns(ls)
+      buildNameBoards(ls)
+      buildPeople(ls)
+      buildSignals(ls)
+    }
+    registerPickers()
+    built = true
+    update(world.clock.now())
+  }
+
+  // The simple geometry stands before the first frame; the Blender models replace
+  // their pieces as they arrive, and a file that fails to load keeps its simple piece.
+  buildAll()
   const ready = Promise.all([
-    Promise.all(['metro-car-head', 'metro-car-middle', 'station-elevated', 'pier-deck'].map(name => loadModel(name))),
+    // Missing model files are left out; everything else still builds.
+    Promise.all(['metro-car-head', 'metro-car-middle', 'station-elevated', 'pier-deck'].map(name => tryLoadModel(name))),
     traffic.ready,
   ]).then(() => {
-      for (const ls of lines) {
-        buildStatic(ls)
-        buildTrains(ls)
-        buildSigns(ls)
-        buildPeople(ls)
-        buildSignals(ls)
-      }
-      registerPickers()
-      built = true
-      update(world.clock.now())
-    })
+    for (const ls of lines) {
+      clearModelMeshes(ls)
+      buildStatic(ls)
+      buildTrains(ls)
+    }
+    update(world.clock.now())
+  })
 
   return {
     stations: () => stations,
@@ -597,15 +863,12 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     ready,
     dispose() {
       for (const ls of lines) {
-        for (const m of ls.meshes) {
+        for (const m of [...ls.meshes, ...ls.modelMeshes]) {
           m.removeFromParent()
-          const mesh = m as THREE.Mesh
-          if (mesh.geometry !== undefined) mesh.geometry.dispose()
-          const mat = mesh.material
-          if (Array.isArray(mat)) for (const mm of mat) mm.dispose()
-          else if (mat !== undefined) mat.dispose()
+          disposeMeshObject(m)
         }
         ls.meshes = []
+        ls.modelMeshes = []
       }
       for (const obj of trainObjects.values()) obj.removeFromParent()
       trainObjects.clear()

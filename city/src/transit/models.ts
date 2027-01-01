@@ -16,20 +16,45 @@ export function model(name: string): Object3D | undefined {
   return resolved.get(name)
 }
 
-/** Starts loading a model; repeated calls share one request. */
+function loadOnce(name: string, attempt: number): Promise<Object3D> {
+  return loader.loadAsync(urlFor(name)).then(
+    (gltf) => {
+      resolved.set(name, gltf.scene)
+      return gltf.scene
+    },
+    (err: unknown) => {
+      if (attempt < 1) {
+        // One more try after a short pause, then the model is left out.
+        return new Promise((res) => setTimeout(res, 200)).then(() => loadOnce(name, attempt + 1))
+      }
+      throw err
+    },
+  )
+}
+
+/**
+ * Starts loading a model; repeated calls share one request. Tries twice, then rejects —
+ * callers that must never see an error use tryLoadModel below.
+ */
 export function loadModel(name: string): Promise<Object3D> {
   let p = pending.get(name)
   if (p === undefined) {
-    p = loader.loadAsync(urlFor(name)).then(gltf => {
-      resolved.set(name, gltf.scene)
-      return gltf.scene
+    p = loadOnce(name, 0).catch((err: unknown) => {
+      // Forget the failure so a later call can try again; the caller shows the note.
+      pending.delete(name)
+      throw err
     })
     pending.set(name, p)
   }
   return p
 }
 
-/** Loads every model the transit scene needs. */
+/** loadModel where a failure resolves to undefined: the file is simply left out. */
+export function tryLoadModel(name: string): Promise<Object3D | undefined> {
+  return loadModel(name).catch(() => undefined)
+}
+
+/** Loads every model the transit scene needs; a model that fails is left out, never fatal. */
 export function loadModels(names: string[]): Promise<void> {
-  return Promise.all(names.map(name => loadModel(name).then(() => undefined))).then(() => undefined)
+  return Promise.all(names.map(name => tryLoadModel(name))).then(() => undefined)
 }

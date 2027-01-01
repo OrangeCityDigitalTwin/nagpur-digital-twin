@@ -27,11 +27,16 @@ export interface Palette {
   sky: THREE.Color; zenith: THREE.Color; haze: THREE.Color; fog: THREE.Color
   sun: THREE.Color; sunIntensity: number; hemiSky: THREE.Color; hemiGround: THREE.Color
   hemiIntensity: number; ambient: number; night: number; golden: number
+  /** Warm orange of the horizon band at sunrise and sunset, and the peach above it. */
+  horizon: THREE.Color; horizonTop: THREE.Color
 }
 
-const DAY = { sky: '#a3c6e2', zenith: '#4d84c4', haze: '#d9e6ee', sun: '#ffe9c6', hemiSky: '#b9d2e6', hemiGround: '#9c8a6e' }
+const DAY = { sky: '#a9c8e0', zenith: '#4d84c4', haze: '#dfe6ea', sun: '#ffe9c6', hemiSky: '#bcd2e2', hemiGround: '#a89070' }
 const NIGHT = { sky: '#0d1930', zenith: '#060b18', haze: '#16263c', sun: '#aebcd8', hemiSky: '#2a3a58', hemiGround: '#1a2028' }
-const GOLD = { sky: '#f2c9a4', zenith: '#87a7cc', haze: '#f0d9c4', sun: '#ffd39a', hemiSky: '#d8b89a', hemiGround: '#8a7a66' }
+const GOLD = { sky: '#f4c39a', zenith: '#7fa0c6', haze: '#f2d4b2', sun: '#ffc98a', hemiSky: '#d8b092', hemiGround: '#977a5e' }
+/** The warm horizon band of the orange theme: orange at the horizon, peach a little above it. */
+const GOLD_HORIZON = '#ff8e55'
+const GOLD_HORIZON_TOP = '#ffd9ae'
 
 function mixHex(a: string, b: string, t: number): THREE.Color {
   const ca = new THREE.Color(a), cb = new THREE.Color(b)
@@ -54,11 +59,13 @@ export function paletteFor(simMs: number, lat: number, lon: number): Palette {
   const hemiSky = mixHex(DAY.hemiSky, NIGHT.hemiSky, night)
   const hemiGround = mixHex(DAY.hemiGround, NIGHT.hemiGround, night)
   const fog = haze.clone().lerp(sky, 0.4)
+  const horizon = new THREE.Color(GOLD_HORIZON).lerp(new THREE.Color('#1b2338'), night)
+  const horizonTop = new THREE.Color(GOLD_HORIZON_TOP).lerp(new THREE.Color('#131c30'), night)
   return {
-    sky, zenith, haze, fog, sun,
+    sky, zenith, haze, fog, sun, horizon, horizonTop,
     sunIntensity: THREE.MathUtils.lerp(2.55, 0.5, night),
-    hemiSky, hemiGround,
     hemiIntensity: THREE.MathUtils.lerp(0.46, 0.5, night),
+    hemiSky, hemiGround,
     ambient: THREE.MathUtils.lerp(0.2, 0.34, night),
     night, golden,
   }
@@ -80,8 +87,11 @@ uniform vec3 uZenith;
 uniform vec3 uHazeColor;
 uniform vec3 uSunColor;
 uniform vec3 uSunDir;
+uniform vec3 uHorizon;
+uniform vec3 uHorizonTop;
 uniform float uNight;
 uniform float uHaze;
+uniform float uGolden;
 uniform float uTime;
 float hash13(vec3 p) {
   p = fract(p * 0.1031);
@@ -95,6 +105,9 @@ void main() {
   vec3 col = mix(uSky, uZenith, t);
   col = mix(col, uHazeColor, uHaze * exp(-max(h, 0.0) * 5.0) * 0.65);
   col = mix(col, uHazeColor, smoothstep(0.02, -0.12, h) * 0.8);
+  // Warm orange-to-peach band hugging the horizon at sunrise and sunset.
+  float band = 1.0 - smoothstep(-0.02, 0.30, h);
+  col = mix(col, mix(uHorizonTop, uHorizon, smoothstep(0.12, -0.04, h)), uGolden * band * 0.82);
   float sd = dot(dir, uSunDir);
   float disc = smoothstep(0.99992, 0.999965, sd);
   float halo = pow(max(sd, 0.0), 220.0) * 0.5 + pow(max(sd, 0.0), 10.0) * 0.10;
@@ -131,7 +144,8 @@ export class SkyDome {
   private uniforms: {
     uSky: { value: THREE.Color }; uZenith: { value: THREE.Color }; uHazeColor: { value: THREE.Color }
     uSunColor: { value: THREE.Color }; uSunDir: { value: THREE.Vector3 }
-    uNight: { value: number }; uHaze: { value: number }; uTime: { value: number }
+    uHorizon: { value: THREE.Color }; uHorizonTop: { value: THREE.Color }
+    uNight: { value: number }; uHaze: { value: number }; uGolden: { value: number }; uTime: { value: number }
   }
 
   constructor() {
@@ -141,8 +155,11 @@ export class SkyDome {
       uHazeColor: { value: new THREE.Color('#e7eef3') },
       uSunColor: { value: new THREE.Color('#fff3da') },
       uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+      uHorizon: { value: new THREE.Color('#ff8e55') },
+      uHorizonTop: { value: new THREE.Color('#ffd9ae') },
       uNight: { value: 0 },
       uHaze: { value: 0 },
+      uGolden: { value: 0 },
       uTime: { value: 0 },
     }
     const mat = new THREE.ShaderMaterial({
@@ -163,7 +180,10 @@ export class SkyDome {
     this.uniforms.uHazeColor.value.copy(palette.haze)
     this.uniforms.uSunColor.value.copy(palette.sun)
     this.uniforms.uSunDir.value.copy(sunDir)
+    this.uniforms.uHorizon.value.copy(palette.horizon)
+    this.uniforms.uHorizonTop.value.copy(palette.horizonTop)
     this.uniforms.uNight.value = palette.night
+    this.uniforms.uGolden.value = palette.golden
     this.uniforms.uHaze.value = haze
     this.uniforms.uTime.value = time
   }

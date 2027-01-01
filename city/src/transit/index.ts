@@ -1,28 +1,50 @@
 /**
  * The transit module: stations, live trains, departures and trip planning,
- * wired into the world's frame loop. Model files load in the background; the
- * timetable is pure data and answers immediately.
+ * wired into the world's frame loop. metro.json is fetched at runtime (never inside
+ * the script chunk): two tries, then the metro is left out and the rest of the
+ * page keeps working. The timetable comes from the open GTFS feed bundled at
+ * build time, with the procedural timetable underneath it. Model and prop files
+ * load in the background; the timetable is pure data and answers immediately.
  */
 import type { Transit, World } from '../contract'
-import metroJson from '../../public/data/metro.json'
-import { buildTimetable, nextDepartures, type MetroData } from './timetable'
+import { fetchJson } from '../net'
+import { nextDepartures, type MetroData, type Timetable } from './timetable'
+import { buildGtfsTimetable, fareBetweenStations, matchStations } from './gtfs'
 import { plan } from './planner'
-import { createTransitScene } from './scene'
+import { loadProps } from './props'
+import { createTransitScene, type TransitScene } from './scene'
 
-const metro = metroJson as unknown as MetroData
-const timetable = buildTimetable(metro)
+const EMPTY_METRO: MetroData = { credit: 'Metro data unavailable', lines: [] }
+
+async function fetchMetro(dataBase: string): Promise<MetroData | null> {
+  return fetchJson<MetroData>(dataBase + 'metro.json')
+}
 
 export function createTransit(world: World): Transit {
-  const scene = createTransitScene(world, metro, timetable)
-  world.onFrame((_dt, simNow) => {
-    scene.update(simNow)
-  })
+  let scene: TransitScene | null = null
+  let timetable: Timetable | null = null
+  let stationMatches: Map<string, string> = new Map()
+  const stations: Transit['stations'] = []
+  // Stations appear once metro.json has arrived; the UI re-reads the same array.
+  const ready = (async (): Promise<void> => {
+    const dataBase = new URL('data/', document.baseURI).href
+    const metro = await fetchMetro(dataBase) ?? EMPTY_METRO
+    timetable = buildGtfsTimetable(metro)
+    stationMatches = matchStations(metro)
+    scene = createTransitScene(world, metro, timetable)
+    stations.push(...scene.stations())
+    world.onFrame((_dt, simNow) => { scene?.update(simNow) })
+    // The simple geometry is up at once; the Blender models and city props arrive in the background.
+    await Promise.all([scene.ready, loadProps(world, stations)])
+  })()
+
   return {
-    stations: scene.stations(),
-    trains: () => scene.trains(),
+    stations,
+    trains: () => scene?.trains() ?? [],
     departures: (stationId, count = 4) =>
-      nextDepartures(timetable, stationId, world.clock.now(), count).map(d => ({ line: d.lineId, to: d.to, at: d.at, load: d.load })),
-    plan: (from, to, at) => plan(timetable, scene.stations(), from, to, at),
-    ready: scene.ready,
+      timetable ? nextDepartures(timetable, stationId, world.clock.now(), count).map(d => ({ line: d.lineId, to: d.to, at: d.at, load: d.load })) : [],
+    plan: (from, to, at) =>
+      timetable && scene ? plan(timetable, scene.stations(), from, to, at, (a, b) => fareBetweenStations(stationMatches, a, b)) : [],
+    ready,
   }
 }

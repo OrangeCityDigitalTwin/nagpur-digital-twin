@@ -6,6 +6,15 @@
  * The layout keeps the city visible: a panel only as tall as its content,
  * small floating chips and a slim right rail instead of wide bars.
  */
+/*
+ * One family of orange gradients, as the owner asked:
+ * sunrise #FFB347->#FF7A18 for light surfaces and accents,
+ * deep #C2410C->#7A2E0B for white text (white sits only on orange from #C2410C on),
+ * peel #FFF3E4->#FFD9AE for panels and cards,
+ * night #7A2E0B->#2A1208 for dark mode and night accents.
+ * Dark brown text lives on the light end (peel, sunrise), white on the dark end:
+ * every pairing stays at or above 4.5:1.
+ */
 :root {
   --c-bg: #f5f1e9;
   --c-surface: #fffdfa;
@@ -18,14 +27,56 @@
   --c-accent: #c2410c;
   --c-accent-soft: #f6e3d4;
   --c-accent-text: #9a3412;
+  --c-accent-line: #ecc9ae;
   --c-on-accent: #ffffff;
   --c-focus: #c2410c;
-  --g-deep: linear-gradient(135deg, #d9480f, #b93815);
-  --g-peel: linear-gradient(180deg, #fff8ef, #ffecd6);
   --c-ok: #14713a;
+  --g-sunrise: linear-gradient(135deg, #ffb347, #ff7a18);
+  --g-deep: linear-gradient(135deg, #c2410c, #7a2e0b);
+  --g-peel: linear-gradient(180deg, #fff3e4, #ffd9ae);
+  --g-night: linear-gradient(135deg, #7a2e0b, #2a1208);
   --shadow-panel: 0 12px 32px rgba(36, 26, 18, 0.16), 0 2px 8px rgba(36, 26, 18, 0.1);
   --radius-panel: 18px;
   --sheet-peek: 104px;
+}
+
+/* Dark mode: the night end of the same family, light ink on it. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --c-bg: #1c0d05;
+    --c-surface: #2a1208;
+    --c-surface-2: #3a1a0d;
+    --c-ink: #f6e9db;
+    --c-ink-soft: #e8d5c2;
+    --c-ink-faint: #cbb4a0;
+    --c-border: #4b2513;
+    --c-border-strong: #6b3a1e;
+    --c-accent: #ff7a18;
+    --c-accent-soft: #4a2010;
+    --c-accent-text: #ffc79a;
+    --c-accent-line: #6b3a1e;
+    --c-focus: #ff7a18;
+    --g-peel: linear-gradient(180deg, #33160b, #2a1208);
+    --shadow-panel: 0 12px 32px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.4);
+  }
+}
+
+/* Night view: while the city clock is at night the whole interface takes the deep end
+   of the same gradient family, cream ink on it (all pairings stay above 4.5:1). */
+:root.ui-night {
+  --c-bg: #1c0d05;
+  --c-surface: #2a1208;
+  --c-surface-2: #33160b;
+  --c-ink: #f6e9db;
+  --c-ink-soft: #e8d3bd;
+  --c-ink-faint: #c9ab92;
+  --c-border: #4a2410;
+  --c-border-strong: #6b3413;
+  --c-accent-soft: #4a2010;
+  --c-accent-text: #ffc79a;
+  --c-accent-line: #6b3413;
+  --g-peel: linear-gradient(180deg, #33160b, #2a1208);
+  --shadow-panel: 0 12px 32px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.4);
 }
 
 html, body { height: 100%; margin: 0; }
@@ -89,7 +140,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: var(--c-surface);
+  background: var(--g-peel);
   border: 1px solid var(--c-border);
   border-radius: 999px;
   box-shadow: 0 4px 14px rgba(36, 26, 18, 0.12);
@@ -117,7 +168,7 @@ body {
 .ui-btn[aria-pressed="true"], .ui-btn.active {
   background: var(--c-accent-soft);
   color: var(--c-accent-text);
-  border-color: #ecc9ae;
+  border-color: var(--c-accent-line);
 }
 
 .ui-primary {
@@ -151,7 +202,12 @@ body {
 }
 .ui-input::placeholder { color: var(--c-ink-faint); }
 
-input[type="range"].ui-range { accent-color: var(--c-accent); }
+/* the slider track carries the sunrise gradient */
+input[type="range"].ui-range { -webkit-appearance: none; appearance: none; height: 22px; background: transparent; }
+input[type="range"].ui-range::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--g-sunrise); }
+input[type="range"].ui-range::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #c2410c; border: 2px solid #fff3e4; margin-top: -6px; }
+input[type="range"].ui-range::-moz-range-track { height: 6px; border-radius: 3px; background: var(--g-sunrise); }
+input[type="range"].ui-range::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #c2410c; border: 2px solid #fff3e4; }
 /* checkboxes follow the single orange accent, never the browser blue */
 input[type="checkbox"] { accent-color: var(--c-accent); }
 
@@ -161,9 +217,18 @@ input[type="checkbox"] { accent-color: var(--c-accent); }
   position: fixed;
   z-index: 25;
 }
-.ui-timecard {
+/* Explore and the time card share one row, so an open card pushes Explore aside */
+.ui-toprow {
+  position: fixed;
   top: 16px;
   right: 16px;
+  z-index: 25;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.ui-toprow .ui-float { position: static; }
+.ui-timecard {
   width: 232px;
   display: flex;
   flex-direction: column;
@@ -182,11 +247,7 @@ input[type="checkbox"] { accent-color: var(--c-accent); }
   cursor: pointer;
   padding: 2px 0;
 }
-.ui-explore {
-  top: 16px;
-  right: 260px;
-  min-height: 46px;
-}
+.ui-explore { min-height: 46px; }
 .ui-pop {
   top: 70px;
   right: 64px;
@@ -237,14 +298,38 @@ input[type="checkbox"] { accent-color: var(--c-accent); }
   }
   .ui-panel.expanded { transform: translateY(0); }
   .ui-rail { display: none; }
-  .ui-timecard { top: 8px; right: 8px; width: auto; min-width: 132px; }
+  .ui-toprow { top: 8px; right: 8px; left: 8px; justify-content: space-between; flex-wrap: wrap; }
+  .ui-timecard { width: auto; min-width: 132px; }
   .ui-timecard.open { width: auto; min-width: 260px; max-width: calc(100vw - 16px); }
-  .ui-explore { top: 8px; left: 8px; right: auto; }
   .ui-pop { top: 62px; left: 8px; right: auto; }
   .ui-info-card { right: 8px; left: 8px; width: auto; bottom: calc(var(--sheet-peek) + 8px); }
   .ui-credit { display: none; }
   .ui-credit-mini { display: block; text-align: center; font-size: 10.5px; color: var(--c-ink-faint); padding: 0 8px 3px; }
   .ui-credit-mini a { color: var(--c-ink-soft); }
+}
+
+/* On phones the folded sheet hides the fares; one thin line above it keeps them in reach. */
+.ui-farepeek { display: none; }
+@media (max-width: 767px) {
+  .ui-farepeek {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    bottom: calc(var(--sheet-peek) + 6px);
+    z-index: 24;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--c-accent-line);
+    background: var(--g-peel);
+    color: var(--c-ink);
+    font-size: 12.5px;
+    box-shadow: 0 4px 14px rgba(36, 26, 18, 0.12);
+  }
+  .ui-farepeek strong { font-variant-numeric: tabular-nums; color: var(--c-accent-text); }
 }
 
 /* ---------- loading ---------- */
@@ -258,7 +343,7 @@ input[type="checkbox"] { accent-color: var(--c-accent); }
   align-items: center;
   justify-content: center;
   gap: 18px;
-  background: linear-gradient(180deg, #f7ead6 0%, #f2dfc4 55%, #ecd3b2 100%);
+  background: var(--g-peel);
   color: var(--c-ink);
 }
 .ui-loading .bar {
@@ -270,8 +355,41 @@ input[type="checkbox"] { accent-color: var(--c-accent); }
 }
 .ui-loading .bar > div {
   height: 100%;
-  background: var(--c-accent);
+  background: var(--g-sunrise);
   transition: width 240ms ease;
+}
+
+/* ---------- thin streaming progress line at the top edge ---------- */
+
+.ui-loadline {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+.ui-loadline-bar {
+  width: 100%;
+  height: 3px;
+  background: rgba(120, 84, 48, 0.14);
+}
+.ui-loadline-bar > div {
+  height: 100%;
+  background: linear-gradient(90deg, #ff8e55, #ffc98a, #ffd9ae);
+  transition: width 300ms ease;
+}
+.ui-loadline span {
+  font-size: 11px;
+  color: #6b4a30;
+  background: rgba(255, 250, 242, 0.85);
+  border: 1px solid var(--c-border);
+  border-top: none;
+  border-radius: 0 0 10px 10px;
+  padding: 2px 12px 3px;
 }
 
 /* ---------- gate animation ---------- */
@@ -312,7 +430,7 @@ input[type="checkbox"] { accent-color: var(--c-accent); }
   font-size: 11px;
   line-height: 1.5;
   color: var(--c-ink-faint);
-  background: rgba(255, 253, 250, 0.88);
+  background: color-mix(in srgb, var(--c-surface) 88%, transparent);
   border: 1px solid var(--c-border);
   border-radius: 8px;
   padding: 3px 8px;
@@ -327,6 +445,7 @@ input[type="checkbox"] { accent-color: var(--c-accent); }
   z-index: 25;
   width: 300px;
   max-width: calc(100vw - 24px);
+  background: var(--g-peel);
 }
 .ui-tabs { display: flex; gap: 2px; padding: 10px 10px 0; }
 .ui-tab {
@@ -366,7 +485,7 @@ input[type="checkbox"] { accent-color: var(--c-accent); }
   color: var(--c-ink);
 }
 .ui-row:hover { background: var(--c-surface-2); }
-.ui-row[aria-current="true"] { border-color: #ecc9ae; background: var(--c-accent-soft); }
+.ui-row[aria-current="true"] { border-color: var(--c-accent-line); background: var(--c-accent-soft); }
 .ui-line-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .ui-muted { color: var(--c-ink-faint); font-size: 12.5px; }
 
@@ -423,14 +542,15 @@ input[type="checkbox"] { accent-color: var(--c-accent); }
 .fare-price { font-size: 34px; line-height: 1.1; font-weight: 800; font-variant-numeric: tabular-nums; }
 .fare-buy {
   display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 14px;
-  border: none; border-radius: 12px; background: #fff; color: var(--c-accent-text); font: inherit; font-weight: 700; cursor: pointer;
+  border: none; border-radius: 12px; background: #fff; color: #9a3412; font: inherit; font-weight: 700; cursor: pointer;
 }
 .fare-buy:focus-visible { outline-color: #fff; }
 .fare-buy:disabled { opacity: 0.6; cursor: not-allowed; }
 .fare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .fare-chip {
   display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 44px; padding: 6px 10px;
-  border: 1px solid #ecc9ae; border-radius: 10px; background: #fffdfa; color: var(--c-ink); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer;
+  border: 1px solid var(--c-accent-line); border-radius: 10px; background: var(--g-peel); color: var(--c-ink); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer;
 }
 .fare-chip strong { color: var(--c-accent-text); font-size: 14px; }
 .fare-chip:hover, .fare-chip[aria-pressed="true"] { background: var(--c-accent-soft); border-color: var(--c-accent); }
+.src-mark { font-size: 11.5px; color: var(--c-accent-text); text-decoration: none; border-bottom: 1px dotted currentColor; white-space: nowrap; }

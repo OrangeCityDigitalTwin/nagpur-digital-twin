@@ -1,7 +1,8 @@
 /** Builds tile geometry off the main thread: buildings, roads and trees. */
+import { fetchJson } from '../net'
 import { buildBuildings, buildRoads, buildTrees, mulberry } from './builders'
 import type { BuildingInput, RoadInput, TreeInput } from './builders'
-import type { TileRequest, TileResult, WorkerIn, WorkerOut } from './workerTypes'
+import type { TileRequest, TileResult, TileStage, WorkerIn, WorkerOut } from './workerTypes'
 
 interface WorkerScope {
   postMessage(message: WorkerOut, transfer?: Transferable[]): void
@@ -101,7 +102,9 @@ function generateTrees(roads: RoadInput[], seed: number): TreeInput[] {
   return trees
 }
 
-function decodeTile(data: { b: number[][]; r: number[][]; t: number[][] }, col: number, row: number, detail: 'near' | 'far'): TileResult {
+const NO_TREES: TreeInput[] = []
+
+function decodeTile(data: { b: number[][]; r: number[][]; t: number[][] }, col: number, row: number, detail: TileStage): TileResult {
   const near = detail === 'near'
   const buildings: BuildingInput[] = []
   const roads: RoadInput[] = []
@@ -129,28 +132,38 @@ function decodeTile(data: { b: number[][]; r: number[][]; t: number[][] }, col: 
     }
     roads.push({ cls: rec[0], width: rec[1] / 10, name: names[rec[4]] ?? '', pts })
   }
-  for (const t of data.t) trees.push({ x: t[0] / 10, z: t[1] / 10, seed: rnd() })
-  for (const tr of generateTrees(roads, 555 + col * 31 + row * 17)) trees.push(tr)
-  const building = buildBuildings(buildings, near)
-  const packedRoads = buildRoads(roads, near, near)
-  const packedTrees = buildTrees(trees)
+  // Trees arrive with the last stage, after roofs and windows, so the first picture stays light.
+  if (detail === 'near') {
+    for (const t of data.t) trees.push({ x: t[0] / 10, z: t[1] / 10, seed: rnd() })
+    for (const tr of generateTrees(roads, 555 + col * 31 + row * 17)) trees.push(tr)
+  }
+  const building = buildBuildings(buildings, detail !== 'block')
+  const packedRoads = buildRoads(roads, true, near)
+  const packedTrees = buildTrees(trees.length ? trees : NO_TREES)
   return { type: 'tile', col, row, detail, building, roads: packedRoads, trees: packedTrees }
+}
+
+/** Fetches a tile file with retries; a tile that never arrives is left out. */
+async function fetchTile(url: string): Promise<unknown> {
+  const data = await fetchJson(url, 3)
+  if (data === null) throw new Error('tile file unavailable')
+  return data
 }
 
 async function handleTile(req: TileRequest): Promise<void> {
   const t0 = performance.now()
   const url = `${baseUrl}/tiles/${req.col}_${req.row}.json`
-  const response = await fetch(url)
-  if (!response.ok) {
-    ctx.postMessage({ type: 'miss', col: req.col, row: req.row }, [])
+  let data: { b: number[][]; r: number[][]; t: number[][] }
+  try {
+    data = (await fetchTile(url)) as { b: number[][]; r: number[][]; t: number[][] }
+  } catch {
+    ctx.postMessage({ type: 'miss', col: req.col, row: req.row, note: `tile ${req.col}_${req.row} unavailable` }, [])
     return
   }
   const tFetch = performance.now() - t0
-  const data = (await response.json()) as { b: number[][]; r: number[][]; t: number[][] }
-  const tJson = performance.now() - t0
   const result = decodeTile(data, req.col, req.row, req.detail)
   const tBuild = performance.now() - t0
-  ctx.postMessage({ ...result, timing: { fetchMs: Math.round(tFetch), jsonMs: Math.round(tJson), buildMs: Math.round(tBuild) } })
+  ctx.postMessage({ ...result, timing: { fetchMs: Math.round(tFetch), jsonMs: Math.round(tFetch), buildMs: Math.round(tBuild) } })
 }
 
 ctx.onmessage = (event: { data: WorkerIn }) => {

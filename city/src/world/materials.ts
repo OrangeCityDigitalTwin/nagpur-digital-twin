@@ -30,12 +30,12 @@ if (vWall > 0.5 && vWin.y > 2.2) {
   float frame = clamp(ox * oy - pane, 0.0, 1.0);
   vec2 fw = max(fwidth(vWin), vec2(1e-4));
   float px = min(cell.x / fw.x, cell.y / fw.y);
-  float fade = smoothstep(1.2, 4.5, px);
+  float fade = smoothstep(0.5, 2.4, px);
   float m = pane * fade;
   float fm = frame * fade;
   float r = wHash(id + vSeed * 31.7);
   float r2 = wHash(id * 1.7 + vSeed * 7.3);
-  float lit = step(0.62, r) * (0.45 + 0.75 * r2);
+  float lit = step(0.55, r) * (0.45 + 0.75 * r2);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.90, 0.84), fm * 0.55);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.13, 0.17), m * 0.78);
   winLit = lit * uNight * m;
@@ -43,7 +43,7 @@ if (vWall > 0.5 && vWin.y > 2.2) {
 `
 
 const WINDOW_PATCH_FRAG_EMISSIVE = /* glsl */ `
-totalEmissiveRadiance += vec3(1.0, 0.62, 0.32) * winLit * 1.2;
+totalEmissiveRadiance += vec3(1.0, 0.62, 0.32) * winLit * 1.8;
 `
 
 /** Lambert material whose walls carry a window grid, dark glass by day and warm lit glass by night. */
@@ -82,6 +82,44 @@ export function flatMaterial(opts: { transparent?: boolean; opacity?: number } =
     transparent: opts.transparent ?? false,
     opacity: opts.opacity ?? 1,
   })
+}
+
+/** Ground surface with a subtle world-space noise so open ground reads as terrain, not a flat plane. */
+export function makeGroundMaterial(): THREE.MeshLambertMaterial {
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true })
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGroundPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGroundPos = (modelMatrix * vec4(transformed, 1.0)).xyz;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', /* glsl */ `#include <common>
+varying vec3 vGroundPos;
+// Sin-free hashes: sin() of large world coordinates degenerates on some GL drivers.
+float gHash2(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float gNoise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float n00 = gHash2(i);
+  float n10 = gHash2(i + vec2(1.0, 0.0));
+  float n01 = gHash2(i + vec2(0.0, 1.0));
+  float n11 = gHash2(i + vec2(1.0, 1.0));
+  return mix(mix(n00, n10, f.x), mix(n01, n11, f.x), f.y);
+}
+`)
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+float n1 = gNoise2(vGroundPos.xz * 0.020);
+float n2 = gNoise2(vGroundPos.xz * 0.085 + 7.31);
+float n3 = gNoise2(vGroundPos.xz * 0.350 + 3.17);
+float grain = (n1 - 0.5) * 0.7 + (n2 - 0.5) * 0.6 + (n3 - 0.5) * 0.25;
+diffuseColor.rgb = vec3(vColor) * (1.0 + grain * 0.55);
+`)
+  }
+  return material
 }
 
 export interface WaterMaterial {

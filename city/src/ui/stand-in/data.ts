@@ -3,6 +3,7 @@
  * transit both use this; when world/ and transit/ are merged they bring their
  * own loaders and this file stays only as the stand-in's data source.
  */
+import { fetchJson } from '../../net'
 
 export interface RawPlace { name: string; mr: string; x: number; z: number; type: string }
 export interface RawBuilding { name: string; x: number; z: number; height: number; kind: number }
@@ -45,11 +46,14 @@ function assetUrl(path: string): string {
   return new URL(path, document.baseURI).href
 }
 
-async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(assetUrl(path))
-  if (!res.ok) throw new Error(`Cannot load ${path}: ${res.status}`)
-  return (await res.json()) as T
+async function getJson<T>(path: string): Promise<T | null> {
+  // A file that never arrives is null, never a thrown error: the page keeps going.
+  return fetchJson<T>(assetUrl(path))
 }
+
+const FALLBACK_ORIGIN = { name: 'Sitabuldi', lat: 21.14178, lon: 79.08231 }
+const EMPTY_COUNTS = { buildings: 0, roads: 0, trees: 0, places: 0, landmarks: 0 }
+const EMPTY_BASE: CityData['base'] = { water: [], park: [], forest: [], apron: [], river: [], runway: [], rail: [], major: [] }
 
 /**
  * Load index, places, metro, names and base at once, then the tiles inside the
@@ -64,7 +68,7 @@ export async function loadCityData(radius = 3, onProgress?: (loaded: number, tot
     getJson<string[]>('data/names.json'),
     getJson<CityData['base']>('data/base.json'),
   ])
-  const tileKeys = Object.keys(index.tiles).filter((key) => {
+  const tileKeys = Object.keys(index?.tiles ?? {}).filter((key) => {
     const [col, row] = key.split('_').map(Number)
     return Math.abs(col) <= radius && Math.abs(row) <= radius
   })
@@ -75,22 +79,22 @@ export async function loadCityData(radius = 3, onProgress?: (loaded: number, tot
   await Promise.all(
     tileKeys.map(async (key) => {
       const tile = await getJson<TileData>(`data/tiles/${key}.json`)
-      tiles.set(key, tile)
+      if (tile) tiles.set(key, tile)
       loaded += 1
       onProgress?.(loaded, total)
     }),
   )
   return {
     credit: '© OpenStreetMap contributors',
-    metroCredit: metro.credit,
-    origin: index.origin,
-    counts: index.counts,
-    places: places.places,
-    landmarks: places.landmarks,
-    buildings: places.buildings,
-    names,
-    lines: metro.lines,
-    base,
+    metroCredit: metro?.credit ?? '',
+    origin: index?.origin ?? FALLBACK_ORIGIN,
+    counts: index?.counts ?? EMPTY_COUNTS,
+    places: places?.places ?? [],
+    landmarks: places?.landmarks ?? [],
+    buildings: places?.buildings ?? [],
+    names: names ?? [],
+    lines: metro?.lines ?? [],
+    base: base ?? EMPTY_BASE,
     tileKeys,
     tiles,
     progress: { loaded, total },

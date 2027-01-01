@@ -2,6 +2,9 @@
 import { ArrowUpDown, Ticket } from 'lucide-react'
 import type { FareTable } from './lib/fares'
 import { money } from './lib/format'
+import type { RefDoc } from './lib/references'
+import { SourceMark } from './SourceMark'
+import { feedDateLabel } from '../transit/gtfs'
 
 const POPULAR = ['Airport', 'Nagpur Railway Station', 'Khapri', 'Lokmanya Nagar', 'Automotive Square', 'Prajapati Nagar', 'Sitabuldi']
 const CHART = 'https://www.metrorailnagpur.com/nagpur-metro-passenger-services/fare-chart'
@@ -11,12 +14,13 @@ interface Props {
   failed: boolean
   from: string
   to: string
+  refs: RefDoc | null
   onFrom(s: string): void
   onTo(s: string): void
   onBuy(from: string, to: string): void
 }
 
-export function FaresTab({ table, failed, from, to, onFrom, onTo, onBuy }: Props) {
+export function FaresTab({ table, failed, from, to, refs, onFrom, onTo, onBuy }: Props) {
   if (!table) return <div className="ui-muted">{failed ? 'The fares could not be loaded. Please reload the page.' : 'Loading the fares…'}</div>
   const fare = table.fare(from, to)
   const pick = (label: string, value: string, on: (s: string) => void) => (
@@ -56,7 +60,7 @@ export function FaresTab({ table, failed, from, to, onFrom, onTo, onBuy }: Props
         ))}
       </div>
       <div className="ui-muted" style={{ fontSize: 11.5 }}>
-        Play tickets, no real money. Fares: open GTFS feed, 7 Dec 2026, not official. <a href={CHART} target="_blank" rel="noreferrer">Official fare chart</a>
+        Play tickets, no real money. Fares: open GTFS feed, {feedDateLabel()}, <SourceMark doc={refs} id="gtfs" compact /> (<a href="references.html#gtfs">licence and date</a>), not official. <a href={CHART} target="_blank" rel="noreferrer">Official fare chart</a>
       </div>
     </div>
   )

@@ -10,7 +10,7 @@ from mathutils import Matrix
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _lib as L
 
-CONCRETE = L.material('concrete', '#c9c6bd', roughness=0.85)
+CONCRETE = L.material('concrete', '#d5ccbb', roughness=0.85)
 STEEL = L.material('steel', '#8f979e', roughness=0.45, metallic=0.6)
 GLASS = L.material('glass', '#27333d', roughness=0.15, metallic=0.4)
 DARK = L.material('dark', '#47505a', roughness=0.7)

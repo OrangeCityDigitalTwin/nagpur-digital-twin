@@ -5,9 +5,9 @@
  * matched against station ids and names, English or Marathi.
  */
 import type { StationInfo, Trip } from '../contract'
-import { directionTimings, MIN_CHANGE_SECONDS, serviceDepartureMinutes, startOfIndiaDay, type LineTimetable, type Timetable } from './timetable'
+import { departureMinutesFor, directionTimings, MIN_CHANGE_SECONDS, startOfIndiaDay, type LineTimetable, type Timetable } from './timetable'
 
-/** Fare in whole rupees by distance along the lines; the tiers are the same as the demo's. */
+/** Fare in whole rupees by distance along the lines; the tiers are the fallback when the feed has no fare. */
 export function fareFor(km: number): number {
   if (km <= 3) return 10
   if (km <= 6) return 15
@@ -90,12 +90,12 @@ function directionFor(line: LineTimetable, fromId: string, toId: string): 'up' |
 }
 
 /** Up to `count` run starts, each origin departure at or after `notBeforeMs`, rolling into the next morning. */
-function candidateRuns(notBeforeMs: number, count: number): number[] {
+function candidateRuns(line: LineTimetable, notBeforeMs: number, count: number): number[] {
   const out: number[] = []
   let cursor = notBeforeMs
   for (let day = 0; day < 2 && out.length < count; day++) {
     const dayStart = startOfIndiaDay(notBeforeMs) + day * 86_400_000
-    for (const m of serviceDepartureMinutes()) {
+    for (const m of departureMinutesFor(line, 'up').concat(departureMinutesFor(line, 'down'))) {
       const start = dayStart + m * 60_000
       if (start >= cursor) {
         out.push(start)
@@ -130,12 +130,13 @@ function legFor(timetable: Timetable, lineId: string, direction: 'up' | 'down', 
   }
 }
 
-function tripFor(timetable: Timetable, route: Route, from: StationInfo, to: StationInfo, walkMetres: number, notBefore: number, runIndex: number): Trip | null {
-  const starts = candidateRuns(notBefore, 3)
+function tripFor(timetable: Timetable, route: Route, from: StationInfo, to: StationInfo, walkMetres: number, notBefore: number, runIndex: number, fareOf?: (from: StationInfo, to: StationInfo) => number | undefined): Trip | null {
+  const lineA = timetable.lines.find(l => l.id === route.lineA)
+  if (lineA === undefined) return null
+  const starts = candidateRuns(lineA, notBefore, 3)
   const start = starts[runIndex]
   if (start === undefined) return null
-  const lineA = timetable.lines.find(l => l.id === route.lineA)
-  const dirA = lineA !== undefined ? directionFor(lineA, from.id, route.viaId ?? to.id) : null
+  const dirA = directionFor(lineA, from.id, route.viaId ?? to.id)
   if (dirA === null) return null
   const leg1 = legFor(timetable, route.lineA, dirA, from.id, route.viaId ?? to.id, start, notBefore)
   if (leg1 === null) return null
@@ -143,11 +144,12 @@ function tripFor(timetable: Timetable, route: Route, from: StationInfo, to: Stat
   let walk = walkMetres
   if (route.lineB !== null && route.viaId !== null) {
     const lineB = timetable.lines.find(l => l.id === route.lineB)
-    const dirB = lineB !== undefined ? directionFor(lineB, route.viaId, to.id) : null
+    if (lineB === undefined) return null
+    const dirB = directionFor(lineB, route.viaId, to.id)
     if (dirB === null) return null
     // The second leg is its own train: the first run leaving after the change.
     const notBefore2 = leg1.arrives + MIN_CHANGE_SECONDS * 1000
-    const starts2 = candidateRuns(notBefore2, 1)
+    const starts2 = candidateRuns(lineB, notBefore2, 1)
     const start2 = starts2[0]
     if (start2 === undefined) return null
     const leg2 = legFor(timetable, route.lineB, dirB, route.viaId, to.id, start2, notBefore2)
@@ -156,7 +158,8 @@ function tripFor(timetable: Timetable, route: Route, from: StationInfo, to: Stat
     walk += 150
   }
   const km = legs.reduce((sum, leg) => sum + Math.abs(leg.to.km - leg.from.km), 0)
-  return { legs, walkMetres: Math.round(walk), departs: legs[0].departs, arrives: legs[legs.length - 1].arrives, fare: fareFor(km) }
+  const fare = fareOf !== undefined ? fareOf(from, to) ?? fareFor(km) : fareFor(km)
+  return { legs, walkMetres: Math.round(walk), departs: legs[0].departs, arrives: legs[legs.length - 1].arrives, fare }
 }
 
 /**
@@ -164,7 +167,7 @@ function tripFor(timetable: Timetable, route: Route, from: StationInfo, to: Stat
  * line, or with one change at an interchange. At night the search rolls into the
  * following morning, so there is always something to show while the network is open.
  */
-export function plan(timetable: Timetable, stations: StationInfo[], from: { x: number; z: number } | string, to: { x: number; z: number } | string, atMs: number): Trip[] {
+export function plan(timetable: Timetable, stations: StationInfo[], from: { x: number; z: number } | string, to: { x: number; z: number } | string, atMs: number, fareOf?: (from: StationInfo, to: StationInfo) => number | undefined): Trip[] {
   const fromStation = resolve(stations, from)
   const toStation = resolve(stations, to)
   if (fromStation === null || toStation === null) return []
@@ -174,7 +177,7 @@ export function plan(timetable: Timetable, stations: StationInfo[], from: { x: n
   const notBefore = atMs + walkSeconds(Math.round(fromStation.metres)) * 1000
   for (const route of routes) {
     for (let runIndex = 0; runIndex < 3; runIndex++) {
-      const trip = tripFor(timetable, route, fromStation.station, toStation.station, Math.round(fromStation.metres), notBefore, runIndex)
+      const trip = tripFor(timetable, route, fromStation.station, toStation.station, Math.round(fromStation.metres), notBefore, runIndex, fareOf)
       if (trip !== null) trips.push(trip)
     }
   }
