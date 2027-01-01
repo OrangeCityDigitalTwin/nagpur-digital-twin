@@ -8,31 +8,38 @@ export interface BuildingInput { pts: [number, number][]; h: number; kind: numbe
 export interface RoadInput { cls: number; width: number; name: string; pts: [number, number][] }
 export interface TreeInput { x: number; z: number; seed: number }
 
+/** One tree per instance: position, rotation, scale and canopy colour, packed for InstancedMesh. */
+export interface TreeInstances {
+  count: number
+  px: Float32Array; pz: Float32Array; ry: Float32Array; sc: Float32Array
+  col: Float32Array
+}
+
 export interface MeshPack {
   position: Float32Array; normal: Float32Array; color: Float32Array
   win: Float32Array; seed: Float32Array; wall: Float32Array
   triIndex: Uint32Array; ids: Uint32Array
 }
 export interface BuildingPack extends MeshPack { buildings: BuildingMeta[] }
-export interface TreePack { position: Float32Array; normal: Float32Array; color: Float32Array; triIndex: Uint32Array; count: number }
 
 type V3 = [number, number, number]
 type V2 = [number, number]
 
-/** Nagpur house colours: cream, pale yellow, pink, pale blue, light green, brick, white. */
-const HOUSE_COLORS = ['#e9cfa2', '#f0d194', '#eab199', '#b7d3e2', '#c2d9a4', '#b97a4e', '#f1e7d2', '#dfc09a', '#d3b189', '#e6c6a0']
-const FLAT_COLORS = ['#e0d2ba', '#cdbfa8', '#e6d8bc', '#c6d2c6', '#d8ccb2']
-const CIVIC_COLORS = ['#e2d2b4', '#d2bd9c', '#efe6d2', '#c6bca2']
-const INDUSTRIAL_COLORS = ['#adb4ae', '#a2aca8', '#bcc0b6']
-const RELIGIOUS_COLORS = ['#f0e8d6', '#e6d2b4', '#eedcbe', '#e2ccae']
+/** Nagpur house colours: cream, yellow, pink, mint, sky blue, terracotta, white, brick. */
+const HOUSE_COLORS = ['#f2e3c2', '#f6dd8e', '#f0b3ab', '#b9e0c0', '#a8cdec', '#c96f4e', '#f7f3e8', '#e8c08a', '#d9a878', '#e6efe2']
+const FLAT_COLORS = ['#e8d9bd', '#d6c6ab', '#eee2c6', '#cfdcc9', '#ded0b2', '#f2ead6']
+const CIVIC_COLORS = ['#e6d6b8', '#d8c3a2', '#f0e7d4', '#cfc5ab', '#e3d2b4']
+const INDUSTRIAL_COLORS = ['#b8beb8', '#aab2ac', '#c4c8be', '#b0b6b0']
+const RELIGIOUS_COLORS = ['#f2ecdc', '#e8d6ba', '#f0e0c4', '#e6d0b2']
 
 const KIND_COLORS: string[][] = [HOUSE_COLORS, FLAT_COLORS, HOUSE_COLORS, CIVIC_COLORS, INDUSTRIAL_COLORS, RELIGIOUS_COLORS, CIVIC_COLORS, ['#98a2a8']]
-export const CANOPY = ['#4f7d3f', '#5d8a48', '#436f38', '#679a52', '#55854a']
+export const CANOPY = ['#4f7d3f', '#5d8a48', '#436f38', '#679a52', '#55854a', '#6d9c50']
 
 export function mulberry(seed: number): () => number {
   let a = seed >>> 0
   return () => {
-    a |= 0; a = (a + 0x6d2b79f5) | 0
+    a |= 0
+    a = (a + 0x6d2b79f5) | 0
     let t = Math.imul(a ^ (a >>> 15), 1 | a)
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
@@ -52,53 +59,104 @@ function mixRgb(a: V3, b: V3, t: number): V3 {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 }
 
-interface Vertex { p: V3; n: V3; c: V3; w: V2; s: number; wall: number }
-
-/** Collects vertices and triangles with fixed winding toward a desired normal. */
+/** Flat typed-array vertex buffer: the worker fills thousands of vertices without object allocation. */
 export class GeoBuf {
-  verts: Vertex[] = []
-  triIndex: number[] = []
+  position!: Float32Array
+  normal!: Float32Array
+  color!: Float32Array
+  win!: Float32Array
+  seed!: Float32Array
+  wall!: Float32Array
+  triIndex!: Uint32Array
+  ids!: Uint32Array
+  vCount = 0
+  tCount = 0
+
+  constructor(verts = 4096, tris = 16384) { this.alloc(verts, tris) }
+
+  private alloc(verts: number, tris: number): void {
+    const oldV = this.vCount, oldT = this.tCount
+    const position = new Float32Array(verts * 3)
+    const normal = new Float32Array(verts * 3)
+    const color = new Float32Array(verts * 3)
+    const win = new Float32Array(verts * 2)
+    const seed = new Float32Array(verts)
+    const wall = new Float32Array(verts)
+    const triIndex = new Uint32Array(tris * 3)
+    const ids = new Uint32Array(tris)
+    if (oldV > 0) {
+      position.set(this.position.subarray(0, oldV * 3))
+      normal.set(this.normal.subarray(0, oldV * 3))
+      color.set(this.color.subarray(0, oldV * 3))
+      win.set(this.win.subarray(0, oldV * 2))
+      seed.set(this.seed.subarray(0, oldV))
+      wall.set(this.wall.subarray(0, oldV))
+    }
+    if (oldT > 0) {
+      triIndex.set(this.triIndex.subarray(0, oldT * 3))
+      ids.set(this.ids.subarray(0, oldT))
+    }
+    this.position = position; this.normal = normal; this.color = color
+    this.win = win; this.seed = seed; this.wall = wall
+    this.triIndex = triIndex; this.ids = ids
+  }
+
+  private grow(verts: number, tris: number): void {
+    this.alloc(Math.max(verts * 2, this.position.length / 3 + 1024), Math.max(tris * 2, this.triIndex.length / 3 + 4096))
+  }
 
   addVertex(p: V3, n: V3, c: V3, w: V2, s: number, wall: number): number {
-    this.verts.push({ p, n, c, w, s, wall })
-    return this.verts.length - 1
+    if (this.vCount * 3 + 3 > this.position.length) this.grow(this.vCount + 1, Math.max(this.tCount, 1))
+    const i = this.vCount++
+    this.position[i * 3] = p[0]; this.position[i * 3 + 1] = p[1]; this.position[i * 3 + 2] = p[2]
+    this.normal[i * 3] = n[0]; this.normal[i * 3 + 1] = n[1]; this.normal[i * 3 + 2] = n[2]
+    this.color[i * 3] = c[0]; this.color[i * 3 + 1] = c[1]; this.color[i * 3 + 2] = c[2]
+    this.win[i * 2] = w[0]; this.win[i * 2 + 1] = w[1]
+    this.seed[i] = s
+    this.wall[i] = wall
+    return i
   }
 
   addTri(a: number, b: number, c: number, normal: V3, triId: number): void {
-    const va = this.verts[a], vb = this.verts[b], vc = this.verts[c]
-    const e1: V3 = [vb.p[0] - va.p[0], vb.p[1] - va.p[1], vb.p[2] - va.p[2]]
-    const e2: V3 = [vc.p[0] - va.p[0], vc.p[1] - va.p[1], vc.p[2] - va.p[2]]
-    const cr: V3 = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]
-    const order = cr[0] * normal[0] + cr[1] * normal[1] + cr[2] * normal[2] < 0 ? [a, c, b] : [a, b, c]
-    for (const i of order) this.triIndex.push(i)
-    this.ids.push(triId)
+    if (this.tCount * 3 + 3 > this.triIndex.length) this.grow(Math.max(this.vCount, 1), this.tCount + 1)
+    const pa = this.position.subarray(a * 3, a * 3 + 3)
+    const pb = this.position.subarray(b * 3, b * 3 + 3)
+    const pc = this.position.subarray(c * 3, c * 3 + 3)
+    const e1x = pb[0] - pa[0], e1y = pb[1] - pa[1], e1z = pb[2] - pa[2]
+    const e2x = pc[0] - pa[0], e2y = pc[1] - pa[1], e2z = pc[2] - pa[2]
+    const crx = e1y * e2z - e1z * e2y
+    const cry = e1z * e2x - e1x * e2z
+    const crz = e1x * e2y - e1y * e2x
+    const flip = crx * normal[0] + cry * normal[1] + crz * normal[2] < 0
+    const t = this.tCount++
+    if (flip) {
+      this.triIndex[t * 3] = a; this.triIndex[t * 3 + 1] = c; this.triIndex[t * 3 + 2] = b
+    } else {
+      this.triIndex[t * 3] = a; this.triIndex[t * 3 + 1] = b; this.triIndex[t * 3 + 2] = c
+    }
+    this.ids[t] = triId
   }
-
-  ids: number[] = []
 
   addQuad(a: number, b: number, c: number, d: number, normal: V3, triId: number): void {
     this.addTri(a, b, c, normal, triId)
     this.addTri(a, c, d, normal, triId)
   }
 
-  pack(): { position: Float32Array; normal: Float32Array; color: Float32Array; win: Float32Array; seed: Float32Array; wall: Float32Array; triIndex: Uint32Array; ids: Uint32Array } {
-    const position = new Float32Array(this.verts.length * 3)
-    const normal = new Float32Array(this.verts.length * 3)
-    const color = new Float32Array(this.verts.length * 3)
-    const win = new Float32Array(this.verts.length * 2)
-    const seed = new Float32Array(this.verts.length)
-    const wall = new Float32Array(this.verts.length)
-    this.verts.forEach((v, i) => {
-      position[i * 3] = v.p[0]; position[i * 3 + 1] = v.p[1]; position[i * 3 + 2] = v.p[2]
-      normal[i * 3] = v.n[0]; normal[i * 3 + 1] = v.n[1]; normal[i * 3 + 2] = v.n[2]
-      color[i * 3] = v.c[0]; color[i * 3 + 1] = v.c[1]; color[i * 3 + 2] = v.c[2]
-      win[i * 2] = v.w[0]; win[i * 2 + 1] = v.w[1]
-      seed[i] = v.s; wall[i] = v.wall
-    })
-    return { position, normal, color, win, seed, wall, triIndex: new Uint32Array(this.triIndex), ids: new Uint32Array(this.ids) }
+  pack(): MeshPack {
+    return {
+      position: this.position.subarray(0, this.vCount * 3),
+      normal: this.normal.subarray(0, this.vCount * 3),
+      color: this.color.subarray(0, this.vCount * 3),
+      win: this.win.subarray(0, this.vCount * 2),
+      seed: this.seed.subarray(0, this.vCount),
+      wall: this.wall.subarray(0, this.vCount),
+      triIndex: this.triIndex.subarray(0, this.tCount * 3),
+      ids: this.ids.subarray(0, this.tCount),
+    }
   }
 }
 
+/** Box without a bottom face: six vertices, four side quads and a top quad. */
 function addBox(buf: GeoBuf, x: number, z: number, y: number, w: number, d: number, h: number, color: V3, triId: number): void {
   const hw = w / 2, hd = d / 2
   const p = (sx: number, sz: number, sy: number): V3 => [x + sx * hw, y + sy * h, z + sz * hd]
@@ -130,8 +188,9 @@ function addBox(buf: GeoBuf, x: number, z: number, y: number, w: number, d: numb
   buf.addQuad(r0, r1, r2, r3, [1, 0, 0], triId)
 }
 
+/** Small cylinder (water tanks, lamp-like props): side ring plus a cap. */
 function addCylinder(buf: GeoBuf, x: number, z: number, y: number, r: number, h: number, color: V3, triId: number): void {
-  const seg = 8
+  const seg = 7
   const ring = (a: number, yy: number): [number, number, number] => [x + Math.cos(a) * r, yy, z + Math.sin(a) * r]
   const base: number[] = []
   const top: number[] = []
@@ -152,8 +211,24 @@ function addCylinder(buf: GeoBuf, x: number, z: number, y: number, r: number, h:
   buf.addQuad(t0, t1, t2, t3, [0, 1, 0], triId)
 }
 
+/** Tilted thin slab, used for sun shades and solar panels. */
+function addSlab(buf: GeoBuf, x: number, z: number, y: number, w: number, d: number, tilt: number, color: V3, triId: number, axis: 'x' | 'z'): void {
+  const hw = w / 2, hd = d / 2
+  const ct = Math.cos(tilt), st = Math.sin(tilt)
+  const p = (sx: number, sz: number): V3 => {
+    const dy = sz * st
+    if (axis === 'x') return [x + sx * hw, y + dy, z + sz * hd * ct]
+    return [x + sx * hw * ct, y + dy, z + sz * hd]
+  }
+  const v0 = buf.addVertex(p(-1, -1), [0, ct, st], color, [0, 0], 0, 0)
+  const v1 = buf.addVertex(p(1, -1), [0, ct, st], color, [0, 0], 0, 0)
+  const v2 = buf.addVertex(p(1, 1), [0, ct, st], color, [0, 0], 0, 0)
+  const v3 = buf.addVertex(p(-1, 1), [0, ct, st], color, [0, 0], 0, 0)
+  buf.addQuad(v0, v1, v2, v3, [0, ct, st], triId)
+}
+
 /** One building: walls with window coords, parapet, flat roof and roof props. */
-function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number): void {
+function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boolean): void {
   const pts = b.pts
   const n = pts.length
   if (n < 3) return
@@ -166,11 +241,10 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number): void {
   const sign = area >= 0 ? 1 : -1
   const list = KIND_COLORS[b.kind] ?? HOUSE_COLORS
   const base = hexToRgb(list[Math.floor(b.seed * list.length) % list.length])
-  const wallColor = shade(base, 0.9 + b.seed * 0.2)
-  // Rooftops: concrete/tin tinted by the wall colour so the skyline reads warm and varied, not one gray.
-  const roofColor = mixRgb(shade(wallColor, 0.82), hexToRgb('#9a958c'), 0.35 + b.seed * 0.4)
-  const parapetColor = shade(wallColor, 1.1)
-  const wallV = (p2: V3, nx: number, nz: number, w: V2): number => buf.addVertex(p2, [nx, 0, nz], wallColor, w, b.seed, 1)
+  const wallColor = shade(base, 0.94 + b.seed * 0.12)
+  const roofColor = mixRgb(shade(wallColor, 0.86), hexToRgb('#a8a29a'), 0.3 + b.seed * 0.35)
+  const parapetColor = shade(wallColor, 1.12)
+  const wallV = (p2: V3, nx: number, nz: number, w: V2, wall: number): number => buf.addVertex(p2, [nx, 0, nz], wallColor, w, b.seed, wall)
   let u = 0
   let edge = 0
   for (let i = 0; i < n; i++) {
@@ -181,11 +255,12 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number): void {
     const nx = (sign * dz) / len, nz = (sign * -dx) / len
     const u0 = u, u1 = u + len
     u = u1
-    const a = wallV([p[0], 0, p[1]], nx, nz, [u0, 0])
-    const c = wallV([q[0], 0, q[1]], nx, nz, [u1, 0])
-    const d = wallV([q[0], h, q[1]], nx, nz, [u1, h])
-    const e = wallV([p[0], h, p[1]], nx, nz, [u0, h])
+    const a = wallV([p[0], 0, p[1]], nx, nz, [u0, 0], near ? 1 : 0)
+    const c = wallV([q[0], 0, q[1]], nx, nz, [u1, 0], near ? 1 : 0)
+    const d = wallV([q[0], h, q[1]], nx, nz, [u1, h], near ? 1 : 0)
+    const e = wallV([p[0], h, p[1]], nx, nz, [u0, h], near ? 1 : 0)
     buf.addQuad(a, c, d, e, [nx, 0, nz], triBase + edge * 6)
+    if (!near) { edge++; continue }
     const px = 0.24
     const ax = p[0] + nx * px, az = p[1] + nz * px
     const bx = q[0] + nx * px, bz = q[1] + nz * px
@@ -194,8 +269,8 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number): void {
     const i2 = buf.addVertex([bx, h + 0.75, bz], [nx, 0.35, nz], parapetColor, [0, 0], b.seed, 0)
     const j2 = buf.addVertex([ax, h + 0.75, az], [nx, 0.35, nz], parapetColor, [0, 0], b.seed, 0)
     buf.addQuad(f, g, i2, j2, [nx, 0.35, nz], triBase + edge * 6 + 2)
-    const k = buf.addVertex([p[0], h + 0.75, p[1]], [0, 1, 0], shade(parapetColor, 1.12), [0, 0], b.seed, 0)
-    const l = buf.addVertex([q[0], h + 0.75, q[1]], [0, 1, 0], shade(parapetColor, 1.12), [0, 0], b.seed, 0)
+    const k = buf.addVertex([p[0], h + 0.75, p[1]], [0, 1, 0], shade(parapetColor, 1.14), [0, 0], b.seed, 0)
+    const l = buf.addVertex([q[0], h + 0.75, q[1]], [0, 1, 0], shade(parapetColor, 1.14), [0, 0], b.seed, 0)
     buf.addQuad(k, l, i2, j2, [0, 1, 0], triBase + edge * 6 + 4)
     edge++
   }
@@ -212,9 +287,34 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number): void {
   }
   const cx = pts.reduce((s, p) => s + p[0], 0) / n
   const cz = pts.reduce((s, p) => s + p[1], 0) / n
-  addBox(buf, cx + (pts[0][0] - cx) * 0.5, cz + (pts[0][1] - cz) * 0.5, h, 2.2, 1.8, 2.4, shade(wallColor, 0.8), roofTri)
+  if (!near) return
+  // Roof structure: stair head, water tank, solar panels, air conditioning units, skylight on big roofs.
+  addBox(buf, cx + (pts[0][0] - cx) * 0.5, cz + (pts[0][1] - cz) * 0.5, h, 2.2, 1.8, 2.4, shade(wallColor, 0.86), roofTri)
   if (b.seed > 0.35) addCylinder(buf, cx - (cx - pts[0][0]) * 0.4, cz - (cz - pts[0][1]) * 0.4, h, 0.65, 1.1, hexToRgb('#23262b'), roofTri + 12)
-  if (b.kind === 0 && b.seed < 0.16) addBox(buf, cx, cz, h + 0.3, 5, 4, 0.16, hexToRgb('#9aa2a8'), roofTri + 24)
+  if (b.seed > 0.62 && b.seed < 0.8) {
+    const panels = hexToRgb('#2c4a66')
+    addSlab(buf, cx + (cx - pts[0][0]) * 0.2, cz + (cz - pts[0][1]) * 0.2, h + 0.5, 3.2, 2.0, 0.42, panels, roofTri + 20, 'z')
+    addBox(buf, cx + (cx - pts[0][0]) * 0.2, cz + (cz - pts[0][1]) * 0.2 + 0.2, h, 0.5, 0.5, 0.5, shade(panels, 0.7), roofTri + 24)
+  }
+  if (b.seed > 0.82) addBox(buf, cx - (cx - pts[0][0]) * 0.3, cz - (cz - pts[0][1]) * 0.3, h, 1.4, 1.0, 0.9, hexToRgb('#b9bdb6'), roofTri + 28)
+  if (area > 500 && h < 40) {
+    addSlab(buf, cx, cz, h + 0.25, 4.5, 3.0, 0.18, hexToRgb('#8fb4c4'), roofTri + 32, 'x')
+  }
+  // Balconies and sun shades on the street-facing wall of low residential blocks.
+  const p0 = pts[0], p1 = pts[1]
+  const fx = p1[0] - p0[0], fz = p1[1] - p0[1]
+  const flen = Math.hypot(fx, fz)
+  if ((b.kind === 0 || b.kind === 1) && flen > 4) {
+    const ux = fx / flen, uz = fz / flen
+    const nx = sign * uz, nz = -sign * ux
+    const mx = (p0[0] + p1[0]) / 2 + nx * 0.35, mz = (p0[1] + p1[1]) / 2 + nz * 0.35
+    const balconyColor = shade(wallColor, 1.18)
+    for (let y = 3.2; y < Math.min(h - 1, 13); y += 3.1) {
+      addBox(buf, mx, mz, y, Math.min(flen * 0.6, 4.2), 0.9, 0.16, balconyColor, roofTri + 40)
+      addBox(buf, mx + nx * 0.85, mz + nz * 0.85, y + 0.16, Math.min(flen * 0.6, 4.2), 0.1, 0.75, balconyColor, roofTri + 44)
+    }
+    if (b.kind === 0) addSlab(buf, mx + nx * 0.5, mz + nz * 0.5, 3.4, Math.min(flen * 0.7, 5), 1.1, 0.5, hexToRgb(b.seed > 0.5 ? '#c96f4e' : '#f2e3c2'), roofTri + 48, 'z')
+  }
   // Paved plot: every block stands on its own concrete pad, so the city reads as planned
   // instead of boxes floating on open ground. Triangles map to this building for picking.
   let minX = pts[0][0], maxX = minX, minZ = pts[0][1], maxZ = minZ
@@ -224,7 +324,7 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number): void {
     if (p[1] < minZ) minZ = p[1]
     if (p[1] > maxZ) maxZ = p[1]
   }
-  const padColor = shade(hexToRgb('#b6ae9e'), 0.94 + b.seed * 0.12)
+  const padColor = shade(hexToRgb('#bfb6a6'), 0.94 + b.seed * 0.12)
   const pa = buf.addVertex([minX - 1.6, 0.045, minZ - 1.6], [0, 1, 0], padColor, [0, 0], b.seed, 0)
   const pb = buf.addVertex([maxX + 1.6, 0.045, minZ - 1.6], [0, 1, 0], padColor, [0, 0], b.seed, 0)
   const pc = buf.addVertex([maxX + 1.6, 0.045, maxZ + 1.6], [0, 1, 0], padColor, [0, 0], b.seed, 0)
@@ -233,121 +333,180 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number): void {
 }
 
 /** Merged building mesh of a tile; ids maps each triangle to its building. */
-export function buildBuildings(inputs: BuildingInput[]): BuildingPack {
-  const buf = new GeoBuf()
+export function buildBuildings(inputs: BuildingInput[], near: boolean): BuildingPack {
+  const buf = new GeoBuf(2048, 16384)
   const buildings: BuildingMeta[] = []
   let triBase = 0
   for (const b of inputs) {
-    const start = buf.ids.length
-    addBuilding(buf, b, triBase)
-    const end = buf.ids.length
+    const start = buf.tCount
+    addBuilding(buf, b, triBase, near)
+    const end = buf.tCount
     for (let i = start; i < end; i++) buf.ids[i] = buildings.length
     const cx = b.pts.reduce((s, p) => s + p[0], 0) / b.pts.length
     const cz = b.pts.reduce((s, p) => s + p[1], 0) / b.pts.length
     buildings.push({ x: cx, z: cz, h: b.h, kind: b.kind, known: b.known, simulated: b.simulated })
-    triBase += (buf.ids.length - start) + 24
+    triBase += (end - start) + 24
   }
   const packed = buf.pack()
   return { ...packed, buildings }
 }
 
-function roadStrip(buf: GeoBuf, pts: [number, number][], width: number, cls: number, y: number, color: V3, triId: number, marks: boolean): void {
+function roadStrip(buf: GeoBuf, pts: [number, number][], width: number, cls: number, color: V3, triId: number, marks: boolean): void {
   const hw = width / 2
+  const asphalt = color
+  const kerb = hexToRgb('#b8b3a8')
+  const kerbTop = hexToRgb('#c4bfb4')
+  const footpath = hexToRgb('#c9c2b2')
+  const line = hexToRgb('#d9d5c6')
   for (let i = 0; i + 1 < pts.length; i++) {
     const p = pts[i], q = pts[i + 1]
     const dx = q[0] - p[0], dz = q[1] - p[1]
     const len = Math.hypot(dx, dz)
     if (len < 0.01) continue
-    const nx = -dz / len, nz = dx / len
-    const a = buf.addVertex([p[0] + nx * hw, y, p[1] + nz * hw], [0, 1, 0], color, [0, 0], 0, 0)
-    const b = buf.addVertex([p[0] - nx * hw, y, p[1] - nz * hw], [0, 1, 0], color, [0, 0], 0, 0)
-    const c = buf.addVertex([q[0] - nx * hw, y, q[1] - nz * hw], [0, 1, 0], color, [0, 0], 0, 0)
-    const d = buf.addVertex([q[0] + nx * hw, y, q[1] + nz * hw], [0, 1, 0], color, [0, 0], 0, 0)
+    const ux = dx / len, uz = dz / len
+    const nx = -uz, nz = ux
+    const a = buf.addVertex([p[0] + nx * hw, 0.03, p[1] + nz * hw], [0, 1, 0], asphalt, [0, 0], 0, 0)
+    const b = buf.addVertex([p[0] - nx * hw, 0.03, p[1] - nz * hw], [0, 1, 0], asphalt, [0, 0], 0, 0)
+    const c = buf.addVertex([q[0] - nx * hw, 0.03, q[1] - nz * hw], [0, 1, 0], asphalt, [0, 0], 0, 0)
+    const d = buf.addVertex([q[0] + nx * hw, 0.03, q[1] + nz * hw], [0, 1, 0], asphalt, [0, 0], 0, 0)
     buf.addQuad(a, b, c, d, [0, 1, 0], triId)
-    // kerbs on both sides
+    // kerbs on both sides, then a concrete footpath behind them
     for (const side of [1, -1]) {
       const ox = nx * side * hw, oz = nz * side * hw
-      const k0 = buf.addVertex([p[0] + ox, 0, p[1] + oz], [nx * side, 0, nz * side], hexToRgb('#b8b3a8'), [0, 0], 0, 0)
-      const k1 = buf.addVertex([q[0] + ox, 0, q[1] + oz], [nx * side, 0, nz * side], hexToRgb('#b8b3a8'), [0, 0], 0, 0)
-      const k2 = buf.addVertex([q[0] + ox, 0.14, q[1] + oz], [nx * side, 0.4, nz * side], hexToRgb('#c4bfb4'), [0, 0], 0, 0)
-      const k3 = buf.addVertex([p[0] + ox, 0.14, p[1] + oz], [nx * side, 0.4, nz * side], hexToRgb('#c4bfb4'), [0, 0], 0, 0)
+      const k0 = buf.addVertex([p[0] + ox, 0, p[1] + oz], [nx * side, 0, nz * side], kerb, [0, 0], 0, 0)
+      const k1 = buf.addVertex([q[0] + ox, 0, q[1] + oz], [nx * side, 0, nz * side], kerb, [0, 0], 0, 0)
+      const k2 = buf.addVertex([q[0] + ox, 0.16, q[1] + oz], [nx * side, 0.4, nz * side], kerbTop, [0, 0], 0, 0)
+      const k3 = buf.addVertex([p[0] + ox, 0.16, p[1] + oz], [nx * side, 0.4, nz * side], kerbTop, [0, 0], 0, 0)
       buf.addQuad(k0, k1, k2, k3, [nx * side, 0.4, nz * side], triId)
-    }
-    if (marks && cls <= 1) {
-      // centre dashes
-      const dash = 4, gap = 4
-      let t = 0
-      while (t + dash < len) {
-        const m0 = buf.addVertex([p[0] + (dx / len) * t - nx * 0.09, y + 0.02, p[1] + (dz / len) * t - nz * 0.09], [0, 1, 0], hexToRgb('#d9d5c6'), [0, 0], 0, 0)
-        const m1 = buf.addVertex([p[0] + (dx / len) * t + nx * 0.09, y + 0.02, p[1] + (dz / len) * t + nz * 0.09], [0, 1, 0], hexToRgb('#d9d5c6'), [0, 0], 0, 0)
-        const m2 = buf.addVertex([p[0] + (dx / len) * (t + dash) + nx * 0.09, y + 0.02, p[1] + (dz / len) * (t + dash) + nz * 0.09], [0, 1, 0], hexToRgb('#d9d5c6'), [0, 0], 0, 0)
-        const m3 = buf.addVertex([p[0] + (dx / len) * (t + dash) - nx * 0.09, y + 0.02, p[1] + (dz / len) * (t + dash) - nz * 0.09], [0, 1, 0], hexToRgb('#d9d5c6'), [0, 0], 0, 0)
-        buf.addQuad(m0, m1, m2, m3, [0, 1, 0], triId)
-        t += dash + gap
+      if (cls <= 2) {
+        const f0 = buf.addVertex([p[0] + nx * side * (hw + 0.3), 0.05, p[1] + nz * side * (hw + 0.3)], [0, 1, 0], footpath, [0, 0], 0, 0)
+        const f1 = buf.addVertex([q[0] + nx * side * (hw + 0.3), 0.05, q[1] + nz * side * (hw + 0.3)], [0, 1, 0], footpath, [0, 0], 0, 0)
+        const f2 = buf.addVertex([q[0] + nx * side * (hw + 2.8), 0.05, q[1] + nz * side * (hw + 2.8)], [0, 1, 0], footpath, [0, 0], 0, 0)
+        const f3 = buf.addVertex([p[0] + nx * side * (hw + 2.8), 0.05, p[1] + nz * side * (hw + 2.8)], [0, 1, 0], footpath, [0, 0], 0, 0)
+        buf.addQuad(f0, f1, f2, f3, [0, 1, 0], triId)
+      }
+      if (marks && cls <= 1) {
+        // solid edge line close to the kerb
+        const e0 = buf.addVertex([p[0] + nx * side * (hw - 0.5) - ux * 0, 0.05, p[1] + nz * side * (hw - 0.5)], [0, 1, 0], line, [0, 0], 0, 0)
+        const e1 = buf.addVertex([q[0] + nx * side * (hw - 0.5), 0.05, q[1] + nz * side * (hw - 0.5)], [0, 1, 0], line, [0, 0], 0, 0)
+        const e2 = buf.addVertex([q[0] + nx * (side * (hw - 0.5) + 0.14) - ux * 0, 0.05, q[1] + nz * side * (hw - 0.5)], [0, 1, 0], line, [0, 0], 0, 0)
+        const e3 = buf.addVertex([p[0] + nx * (side * (hw - 0.5) + 0.14), 0.05, p[1] + nz * side * (hw - 0.5)], [0, 1, 0], line, [0, 0], 0, 0)
+        buf.addQuad(e0, e1, e2, e3, [0, 1, 0], triId)
+        // centre dashes
+        const dash = 4, gap = 4
+        let t = 0
+        while (t + dash < len) {
+          const m0 = buf.addVertex([p[0] + ux * t - nx * 0.09, 0.05, p[1] + uz * t - nz * 0.09], [0, 1, 0], line, [0, 0], 0, 0)
+          const m1 = buf.addVertex([p[0] + ux * t + nx * 0.09, 0.05, p[1] + uz * t + nz * 0.09], [0, 1, 0], line, [0, 0], 0, 0)
+          const m2 = buf.addVertex([p[0] + ux * (t + dash) + nx * 0.09, 0.05, p[1] + uz * (t + dash) + nz * 0.09], [0, 1, 0], line, [0, 0], 0, 0)
+          const m3 = buf.addVertex([p[0] + ux * (t + dash) - nx * 0.09, 0.05, p[1] + uz * (t + dash) - nz * 0.09], [0, 1, 0], line, [0, 0], 0, 0)
+          buf.addQuad(m0, m1, m2, m3, [0, 1, 0], triId)
+          t += dash + gap
+        }
       }
     }
+  }
+}
+
+/** Zebra crossing bars across a road at a junction point. */
+function addCrossing(buf: GeoBuf, pts: [number, number][], width: number, at: [number, number], triId: number): void {
+  const hw = width / 2
+  // direction of the road at the crossing point
+  let best = 0, bestD = 1e9
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const p = pts[i], q = pts[i + 1]
+    const dx = q[0] - p[0], dz = q[1] - p[1]
+    const len2 = dx * dx + dz * dz || 1
+    let t = ((at[0] - p[0]) * dx + (at[1] - p[1]) * dz) / len2
+    t = Math.max(0, Math.min(1, t))
+    const px = p[0] + dx * t - at[0], pz = p[1] + dz * t - at[1]
+    const d = px * px + pz * pz
+    if (d < bestD) { bestD = d; best = i }
+  }
+  const p = pts[best], q = pts[best + 1]
+  const dx = q[0] - p[0], dz = q[1] - p[1]
+  const len = Math.hypot(dx, dz)
+  if (len < 2) return
+  const ux = dx / len, uz = dz / len
+  const nx = -uz, nz = ux
+  const white = hexToRgb('#e8e4d8')
+  for (let o = -hw + 0.6; o + 0.45 < hw; o += 1.0) {
+    const cx = at[0] + nx * (o + 0.22), cz = at[1] + nz * (o + 0.22)
+    const a = buf.addVertex([cx - ux * 1.6 - nx * 0.22, 0.045, cz - uz * 1.6 - nz * 0.22], [0, 1, 0], white, [0, 0], 0, 0)
+    const b = buf.addVertex([cx + ux * 1.6 - nx * 0.22, 0.045, cz + uz * 1.6 - nz * 0.22], [0, 1, 0], white, [0, 0], 0, 0)
+    const c = buf.addVertex([cx + ux * 1.6 + nx * 0.22, 0.045, cz + uz * 1.6 + nz * 0.22], [0, 1, 0], white, [0, 0], 0, 0)
+    const d = buf.addVertex([cx - ux * 1.6 + nx * 0.22, 0.045, cz - uz * 1.6 + nz * 0.22], [0, 1, 0], white, [0, 0], 0, 0)
+    buf.addQuad(a, b, c, d, [0, 1, 0], triId)
   }
 }
 
 /** Merged road mesh of a tile or of the far-view major roads. */
 export function buildRoads(inputs: RoadInput[], kerbs: boolean, marks: boolean): MeshPack & { metas: RoadMeta[] } {
-  const buf = new GeoBuf()
+  const buf = new GeoBuf(1024, 8192)
   const metas: RoadMeta[] = []
   inputs.forEach((road, ri) => {
     metas.push({ name: road.name, width: road.width, cls: road.cls })
     const jitter = 0.94 + ((ri * 37) % 13) / 100
-    const color = shade(hexToRgb('#3d4046'), jitter)
-    if (kerbs) roadStrip(buf, road.pts, road.width, road.cls, 0.03, color, ri * 64, marks)
-    else roadStrip(buf, road.pts, road.width, road.cls, 0.025, color, ri * 64, marks)
+    const color = shade(hexToRgb('#33363c'), jitter)
+    if (kerbs) roadStrip(buf, road.pts, road.width, road.cls, color, ri * 64, marks)
+    else roadStrip(buf, road.pts, road.width, road.cls, color, ri * 64, false)
   })
+  // zebra crossings where two roads meet (deduped by junction position)
+  const junctions: [number, number][] = []
+  let crossCount = 0
+  for (let i = 0; i < inputs.length && crossCount < 30; i++) {
+    for (let j = i + 1; j < inputs.length && crossCount < 30; j++) {
+      const a = inputs[i], b = inputs[j]
+      if (a.cls > 2 || b.cls > 2) continue
+      let found = false
+      for (const e of [a.pts[0], a.pts[a.pts.length - 1], b.pts[0], b.pts[b.pts.length - 1]]) {
+        if (found) break
+        for (const other of [a, b]) {
+          for (let s = 0; s + 1 < other.pts.length && !found; s++) {
+            const p = other.pts[s], q = other.pts[s + 1]
+            const dx = q[0] - p[0], dz = q[1] - p[1]
+            const len2 = dx * dx + dz * dz
+            if (len2 < 1) continue
+            let t = ((e[0] - p[0]) * dx + (e[1] - p[1]) * dz) / len2
+            t = Math.max(0, Math.min(1, t))
+            const px = p[0] + dx * t - e[0], pz = p[1] + dz * t - e[1]
+            if (px * px + pz * pz < 36) {
+              const cx = p[0] + dx * t, cz = p[1] + dz * t
+              if (junctions.some((j2) => (j2[0] - cx) ** 2 + (j2[1] - cz) ** 2 < 400)) { found = true; break }
+              junctions.push([cx, cz])
+              addCrossing(buf, other.pts, other.width, [cx, cz], i * 64 + crossCount * 16 + 4096)
+              crossCount++
+              found = true
+            }
+          }
+        }
+      }
+    }
+  }
   return { ...buf.pack(), metas }
 }
 
-/** Merged trees: trunk plus two canopy cones. */
-export function buildTrees(inputs: TreeInput[]): TreePack {
-  const buf = new GeoBuf()
-  const trunkColor = hexToRgb('#6a4a34')
-  for (const t of inputs) {
-    const green = hexToRgb(CANOPY[Math.floor(t.seed * CANOPY.length) % CANOPY.length])
-    const seg = 6
-    for (let layer = 0; layer < 2; layer++) {
-      const r = layer === 0 ? 2.3 : 1.5
-      const h = layer === 0 ? 3.4 : 2.2
-      const y0 = layer === 0 ? 2.0 : 4.2
-      const ring: number[] = []
-      const tip = buf.addVertex([t.x + (layer === 1 ? 0.4 : 0), y0 + h, t.z + (layer === 1 ? 0.2 : 0)], [0, 1, 0], shade(green, 1.1), [0, 0], t.seed, 0)
-      for (let i = 0; i < seg; i++) {
-        const a = (i / seg) * Math.PI * 2 + t.seed * 6
-        ring.push(buf.addVertex([t.x + Math.cos(a) * r, y0, t.z + Math.sin(a) * r], [Math.cos(a), 0.6, Math.sin(a)], green, [0, 0], t.seed, 0))
-      }
-      for (let i = 0; i < seg; i++) {
-        const j = (i + 1) % seg
-        buf.addTri(ring[i], ring[j], tip, [0, 1, 0], 0)
-      }
-    }
-    const r0 = 0.16
-    const ring2: number[] = []
-    for (let i = 0; i < seg; i++) {
-      const a = (i / seg) * Math.PI * 2
-      ring2.push(buf.addVertex([t.x + Math.cos(a) * r0, 0, t.z + Math.sin(a) * r0], [Math.cos(a), 0, Math.sin(a)], trunkColor, [0, 0], t.seed, 0))
-    }
-    const ring3: number[] = []
-    for (let i = 0; i < seg; i++) {
-      const a = (i / seg) * Math.PI * 2
-      ring3.push(buf.addVertex([t.x + Math.cos(a) * r0 * 0.8, 2.4, t.z + Math.sin(a) * r0 * 0.8], [Math.cos(a), 0.3, Math.sin(a)], trunkColor, [0, 0], t.seed, 0))
-    }
-    for (let i = 0; i < seg; i++) {
-      const j = (i + 1) % seg
-      buf.addQuad(ring2[i], ring2[j], ring3[j], ring3[i], [Math.cos((i + 0.5) / seg * Math.PI * 2), 0.2, Math.sin((i + 0.5) / seg * Math.PI * 2)], 0)
-    }
-  }
-  const packed = buf.pack()
-  return { position: packed.position, normal: packed.normal, color: packed.color, triIndex: packed.triIndex, count: inputs.length }
+/** Tree instances: trunk plus canopy, one canopy colour per tree. */
+export function buildTrees(inputs: TreeInput[]): TreeInstances {
+  const count = inputs.length
+  const px = new Float32Array(count), pz = new Float32Array(count)
+  const ry = new Float32Array(count), sc = new Float32Array(count)
+  const col = new Float32Array(count * 3)
+  const rnd = mulberry(97531)
+  inputs.forEach((t, i) => {
+    px[i] = t.x; pz[i] = t.z
+    ry[i] = rnd() * Math.PI * 2
+    sc[i] = 0.75 + rnd() * 0.6
+    const c = hexToRgb(CANOPY[Math.floor(t.seed * CANOPY.length) % CANOPY.length])
+    const f = 0.88 + rnd() * 0.28
+    col[i * 3] = Math.min(1, c[0] * f); col[i * 3 + 1] = Math.min(1, c[1] * f); col[i * 3 + 2] = Math.min(1, c[2] * f)
+  })
+  return { count, px, pz, ry, sc, col }
 }
 
 /** Flat polygon mesh from dm rings (name + points), used for water, parks, forests, aprons. */
 export function buildPolygons(rings: (string | number)[][], y: number, hex: string, shoreline = false): MeshPack {
-  const buf = new GeoBuf()
+  const buf = new GeoBuf(512, 2048)
   const color = hexToRgb(hex)
   const shoreColor = hexToRgb('#b7a98a')
   for (const ring of rings) {
@@ -393,7 +552,7 @@ export function buildRibbon(line: number[], y: number, hex: string): MeshPack {
   let x = line[1] / 10, z = line[2] / 10
   pts.push([x, z])
   for (let i = 3; i + 1 < line.length; i += 2) { x += line[i] / 10; z += line[i + 1] / 10; pts.push([x, z]) }
-  const buf = new GeoBuf()
+  const buf = new GeoBuf(64, 256)
   const color = hexToRgb(hex)
   const hw = width / 2
   for (let i = 0; i + 1 < pts.length; i++) {

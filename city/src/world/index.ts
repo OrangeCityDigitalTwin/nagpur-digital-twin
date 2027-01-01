@@ -9,6 +9,7 @@ import { QualityGate } from './quality'
 import { SkyDome, paletteFor, solar, sunVector } from './sky'
 import { TileManager } from './tiles'
 import type { TileEntry } from './tiles'
+import { disposeTreeKit } from './trees'
 import { WeatherFx } from './weather'
 
 interface IndexData {
@@ -30,10 +31,10 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
   renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.05
+  renderer.toneMappingExposure = 1.12
 
   const scene = new THREE.Scene()
-  scene.fog = new THREE.Fog('#e7eef3', 400, 5000)
+  scene.fog = new THREE.Fog('#e7eef3', 900, 7000)
   const camera = new THREE.PerspectiveCamera(55, 1, 0.5, 20000)
 
   // Lights
@@ -49,11 +50,11 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   sun.shadow.bias = -0.0006
   scene.add(sun, sun.target)
   const hemi = new THREE.HemisphereLight('#b9d2e6', '#8d927c', 0.75)
-  const ambient = new THREE.AmbientLight('#dfe8f0', 0.32)
+  const ambient = new THREE.AmbientLight('#f2e9d8', 0.32)
   scene.add(hemi, ambient)
 
   const sky = new SkyDome()
-  scene.add(sky.mesh, sky.ridge)
+  scene.add(sky.mesh)
 
   const weather = new WeatherFx()
   scene.add(weather.object)
@@ -139,7 +140,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     raycaster.setFromCamera(ndc, camera)
     const objects: THREE.Object3D[] = []
     for (const entry of tiles.entriesList()) {
-      objects.push(entry.buildings, entry.roads, entry.trees)
+      objects.push(entry.buildings, entry.roads)
     }
     if (landmarkMesh) objects.push(landmarkMesh)
     const hits = raycaster.intersectObjects(objects, false)
@@ -199,15 +200,15 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   const loadData = async (): Promise<void> => {
     const dataBase = new URL('data/', document.baseURI).href
     const get = async <T>(name: string): Promise<T> => (await fetch(dataBase + name)).json() as Promise<T>
-    const [index, places, names] = await Promise.all([
+    const [index, places, names, baseData] = await Promise.all([
       get<IndexData>('index.json'),
       get<PlacesData>('places.json'),
       get<string[]>('names.json'),
+      get<BaseData>('base.json'),
     ])
     lat = index.origin.lat
     lon = index.origin.lon
     kinds = index.kinds
-    const baseData = await get<BaseData>('base.json')
     base = new BaseLayer(baseData, names)
     scene.add(base.group)
     lamps = new Lamps(baseData.major.map((rec) => ({ cls: rec[0], width: rec[1] / 10, pts: decodeRoad(rec).pts })))
@@ -215,11 +216,14 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     ;(window as unknown as Record<string, unknown>).__city = {
       lamps: () => lamps?.info() ?? null,
       points: () => renderer.info.render.points,
+      perf: () => ({ firstFrameMs, firstTileMs }),
       state: () => ({
         night: palette.night, golden: palette.golden,
         sunIntensity: palette.sunIntensity, hemiIntensity: palette.hemiIntensity, ambient: palette.ambient,
         exposure: renderer.toneMappingExposure,
       }),
+      fly: (x: number, z: number, opts?: { distance?: number; pitch?: number; heading?: number; seconds?: number }) => rig.flyTo({ x, z }, opts),
+      mode: (m: string) => rig.setMode(m as ViewMode),
       proj: (): { inFront: number; inView: number; sample: { x: number; y: number; z: number }[] } => {
         if (!lamps) return { inFront: 0, inView: 0, sample: [] }
         const v = new THREE.Vector3()
@@ -260,14 +264,21 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     const stops = landmarkData.filter((_, i) => i % 24 === 0).slice(0, 12).map((lm) => ({ x: lm[2], z: lm[3] }))
     if (stops.length > 0) rig.tourStops = stops
     tiles.setObstacles(names, baseData)
+    tiles.update(camera.position)
   }
 
   let tileCount = 0
-  tiles.onTile = (entry) => {
-    scene.add(entry.group)
+  let firstFrameMs = -1
+  let firstTileMs = -1
+  const worldStart = performance.now()
+  tiles.onTile = (entry, isReplace) => {
+    if (!isReplace) {
+      scene.add(entry.group)
+      tileCount++
+      if (tileCount === 1) firstTileMs = Math.round(performance.now() - worldStart)
+      if (tileCount >= 3) markReady()
+    }
     applyTileLayer(entry)
-    tileCount++
-    if (tileCount >= 3) markReady()
   }
   tiles.onLost = markReady
   window.setTimeout(markReady, 9000)
@@ -285,6 +296,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       if (base.rivers) base.rivers.visible = layerOn.water
       base.parks.visible = layerOn.parks
       base.forest.visible = layerOn.parks
+      base.treesMesh.visible = layerOn.trees
       base.roads.visible = layerOn.roads
     }
     if (landmarkMesh) landmarkMesh.visible = layerOn.labels
@@ -299,6 +311,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
 
   renderer.setAnimationLoop(() => {
     const now = performance.now()
+    if (firstFrameMs < 0) firstFrameMs = Math.round(now - worldStart)
     const dt = Math.min(0.1, (now - last) / 1000)
     last = now
     const simNow = clock.now()
@@ -317,9 +330,10 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       sun.intensity = palette.sunIntensity
       const fog = scene.fog as THREE.Fog
       fog.color.copy(palette.fog)
-      fog.far = weather.haze > 0 ? 1800 : 5000
+      fog.far = weather.haze > 0 ? 2200 : 7000
       tiles.setNight(palette.night)
       lamps?.setNight(palette.night)
+      base?.waterMat.setSky(palette.sky, palette.night, simNow / 1000)
     }
     rig.update(dt)
     focus.copy(rig.mode === 'orbit' ? rig.target : camera.position)
@@ -364,6 +378,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       base?.dispose()
       lamps?.dispose()
       weather.dispose()
+      disposeTreeKit()
       renderer.dispose()
     },
   }

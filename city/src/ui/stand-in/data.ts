@@ -20,6 +20,7 @@ export interface CityData {
   credit: string
   metroCredit: string
   origin: { name: string; lat: number; lon: number }
+  counts: { buildings: number; roads: number; trees: number; places: number; landmarks: number }
   places: RawPlace[]
   landmarks: RawPlace[]
   buildings: RawBuilding[]
@@ -57,7 +58,7 @@ async function getJson<T>(path: string): Promise<T> {
  */
 export async function loadCityData(radius = 3, onProgress?: (loaded: number, total: number) => void): Promise<CityData> {
   const [index, places, metro, names, base] = await Promise.all([
-    getJson<{ credit: string; origin: { name: string; lat: number; lon: number }; tiles: Record<string, [number, number, number]> }>('data/index.json'),
+    getJson<{ credit: string; origin: { name: string; lat: number; lon: number }; counts: CityData['counts']; tiles: Record<string, [number, number, number]> }>('data/index.json'),
     getJson<{ credit?: string; places: RawPlace[]; landmarks: RawPlace[]; buildings: RawBuilding[] }>('data/places.json'),
     getJson<{ credit: string; lines: RawLine[] }>('data/metro.json'),
     getJson<string[]>('data/names.json'),
@@ -83,6 +84,7 @@ export async function loadCityData(radius = 3, onProgress?: (loaded: number, tot
     credit: '© OpenStreetMap contributors',
     metroCredit: metro.credit,
     origin: index.origin,
+    counts: index.counts,
     places: places.places,
     landmarks: places.landmarks,
     buildings: places.buildings,

@@ -3,13 +3,15 @@
 /*
  * The city interface: warm paper white, one orange accent, dark ink.
  * Tokens match the rest of the product so the panels never look out of place.
+ * The layout keeps the city visible: a panel only as tall as its content,
+ * small floating chips and a slim right rail instead of wide bars.
  */
 :root {
   --c-bg: #f5f1e9;
   --c-surface: #fffdfa;
   --c-surface-2: #f3ede2;
   --c-ink: #241a12;
-  --c-ink-soft: #57504a;
+  --c-ink-soft: #4d443c;
   --c-ink-faint: #6b625a;
   --c-border: #e5dcd0;
   --c-border-strong: #cbbfae;
@@ -21,6 +23,7 @@
   --c-ok: #14713a;
   --shadow-panel: 0 12px 32px rgba(36, 26, 18, 0.16), 0 2px 8px rgba(36, 26, 18, 0.1);
   --radius-panel: 18px;
+  --sheet-peek: 90px;
 }
 
 html, body { height: 100%; margin: 0; }
@@ -43,14 +46,33 @@ body {
   z-index: 0;
 }
 
+/* ---------- skip link ---------- */
+
+.ui-skip {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 80;
+  transform: translateY(-200%);
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 13.5px;
+  color: var(--c-ink);
+  text-decoration: none;
+}
+.ui-skip:focus { transform: translateY(0); }
+
 /* ---------- panels, chips, buttons ---------- */
 
 .ui-panel {
   position: fixed;
   left: 16px;
   top: 16px;
-  bottom: 16px;
-  width: 348px;
+  width: 344px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 32px);
   z-index: 20;
   display: flex;
   flex-direction: column;
@@ -128,6 +150,74 @@ body {
 .ui-input::placeholder { color: var(--c-ink-faint); }
 
 input[type="range"].ui-range { accent-color: var(--c-accent); }
+/* checkboxes follow the single orange accent, never the browser blue */
+input[type="checkbox"] { accent-color: var(--c-accent); }
+
+/* ---------- floating controls ---------- */
+
+.ui-float {
+  position: fixed;
+  z-index: 25;
+}
+.ui-timecard {
+  top: 16px;
+  right: 16px;
+  width: 232px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ui-timecard.open { width: 292px; }
+.ui-timecard .ui-fold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: transparent;
+  border: none;
+  font: inherit;
+  color: var(--c-ink);
+  cursor: pointer;
+  padding: 2px 0;
+}
+.ui-explore {
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.ui-pop {
+  top: 62px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(340px, calc(100vw - 24px));
+  max-height: calc(100dvh - 90px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ui-rail {
+  position: fixed;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 24;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ui-rail .ui-btn {
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 12px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  box-shadow: 0 4px 14px rgba(36, 26, 18, 0.12);
+  color: var(--c-ink-soft);
+}
+.ui-rail .ui-btn:hover { background: var(--c-surface-2); color: var(--c-ink); }
 
 /* ---------- bottom sheet on phones ---------- */
 
@@ -138,12 +228,22 @@ input[type="range"].ui-range { accent-color: var(--c-accent); }
     top: auto;
     bottom: 0;
     width: auto;
+    max-width: none;
     border-radius: 20px 20px 0 0;
-    max-height: 86vh;
-    transform: translateY(calc(100% - var(--sheet-peek, 118px)));
+    max-height: 84dvh;
+    transform: translateY(calc(100% - var(--sheet-peek, 90px)));
     transition: transform 240ms cubic-bezier(0.2, 0.7, 0.2, 1);
   }
   .ui-panel.expanded { transform: translateY(0); }
+  .ui-rail { display: none; }
+  .ui-timecard { top: 8px; right: 8px; width: auto; min-width: 132px; }
+  .ui-timecard.open { width: auto; min-width: 260px; max-width: calc(100vw - 16px); }
+  .ui-explore { top: 8px; left: 8px; transform: none; }
+  .ui-pop { top: 52px; left: 8px; transform: none; }
+  .ui-info-card { right: 8px; left: 8px; width: auto; bottom: calc(var(--sheet-peek, 90px) + 8px); }
+  .ui-credit { display: none; }
+  .ui-credit-mini { display: block; text-align: center; font-size: 10.5px; color: var(--c-ink-faint); padding: 0 8px 3px; }
+  .ui-credit-mini a { color: var(--c-ink-soft); }
 }
 
 /* ---------- loading ---------- */
@@ -193,24 +293,8 @@ input[type="range"].ui-range { accent-color: var(--c-accent); }
 .gate-walker { animation: gate-walk 2.6s ease-in-out forwards; }
 .gate-scanline { animation: gate-scan 0.5s linear 2; }
 
-@media (prefers-reduced-motion: reduce) {
-  .gate-arm, .gate-walker, .gate-scanline { animation-duration: 0.01ms; animation-iteration-count: 1; }
-  .ui-panel { transition: none; }
-}
+/* ---------- cards, rows, credit ---------- */
 
-/* ---------- top bar, cards, credit ---------- */
-
-.ui-topbar {
-  position: fixed;
-  top: 16px;
-  right: 16px;
-  z-index: 25;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  align-items: flex-end;
-  max-width: calc(100vw - 400px);
-}
 .ui-card {
   background: var(--c-surface);
   border: 1px solid var(--c-border);
@@ -218,12 +302,7 @@ input[type="range"].ui-range { accent-color: var(--c-accent); }
   box-shadow: 0 6px 18px rgba(36, 26, 18, 0.14);
   padding: 8px 10px;
 }
-.ui-clock { display: flex; flex-direction: column; gap: 6px; width: 320px; }
-.ui-controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
-.ui-controls .ui-btn { flex-shrink: 0; white-space: nowrap; }
-.ui-control-group { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.ui-control-sep { width: 1px; align-self: stretch; margin: 2px; background: var(--c-border); flex: none; }
-.ui-time { font-size: 22px; font-variant-numeric: tabular-nums; }
+.ui-time { font-size: 20px; font-variant-numeric: tabular-nums; font-weight: 700; }
 .ui-credit {
   position: fixed;
   right: 12px;
@@ -246,14 +325,19 @@ input[type="range"].ui-range { accent-color: var(--c-accent); }
   bottom: 64px;
   z-index: 25;
   width: 300px;
+  max-width: calc(100vw - 24px);
 }
-.ui-tabs { display: flex; gap: 4px; padding: 10px 12px 0; }
+.ui-tabs { display: flex; gap: 2px; padding: 10px 10px 0; }
 .ui-tab {
   flex: 1;
   border-radius: 10px;
-  padding: 9px 6px;
+  padding: 8px 2px;
   font-weight: 600;
-  font-size: 14px;
+  font-size: 12.5px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ui-section-title {
   font-size: 12px;
@@ -288,23 +372,6 @@ input[type="range"].ui-range { accent-color: var(--c-accent); }
 }
 .bar > div.indet { width: 30%; animation: load-slide 1.1s ease-in-out infinite; }
 
-@media (max-width: 767px) {
-  .ui-topbar { top: 8px; right: 8px; left: 8px; align-items: stretch; max-width: none; gap: 6px; }
-  .ui-clock { width: auto; }
-  .ui-controls {
-    flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; scrollbar-width: none; -webkit-overflow-scrolling: touch;
-    /* right-edge fade: a chip cut mid-word reads as "scroll for more", not a broken row */
-    mask-image: linear-gradient(to right, #000 88%, transparent);
-    -webkit-mask-image: linear-gradient(to right, #000 88%, transparent);
-  }
-  .ui-control-group { flex-wrap: nowrap; }
-  .ui-controls::-webkit-scrollbar { display: none; }
-  .ui-topbar .ui-btn { font-size: 12px; padding: 4px 8px; }
-  .ui-time { font-size: 18px; }
-  .ui-info-card { right: 8px; left: 8px; width: auto; bottom: 132px; }
-  .ui-credit { bottom: 124px; right: 8px; }
-}
-
 /* ---------- misc ---------- */
 
 .ui-scroll { overflow-y: auto; scrollbar-width: thin; }
@@ -317,4 +384,15 @@ input[type="range"].ui-range { accent-color: var(--c-accent); }
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* ---------- reduced motion: nothing moves unless asked for ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

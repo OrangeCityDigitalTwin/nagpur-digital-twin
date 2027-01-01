@@ -1,6 +1,5 @@
 /** Sky dome with the real sun position over Nagpur, day/night palette and solar math. */
 import * as THREE from 'three'
-import { mulberry } from './builders'
 
 /** Solar altitude and azimuth (from north, toward east) over Nagpur at a simulated time. */
 export function solar(simMs: number, lat: number, lon: number): { alt: number; az: number } {
@@ -30,7 +29,7 @@ export interface Palette {
   hemiIntensity: number; ambient: number; night: number; golden: number
 }
 
-const DAY = { sky: '#c3d9e8', zenith: '#6fa3d4', haze: '#d9e6ee', sun: '#fff3da', hemiSky: '#b9d2e6', hemiGround: '#8d927c' }
+const DAY = { sky: '#a3c6e2', zenith: '#4d84c4', haze: '#d9e6ee', sun: '#ffe9c6', hemiSky: '#b9d2e6', hemiGround: '#9c8a6e' }
 const NIGHT = { sky: '#0d1930', zenith: '#060b18', haze: '#16263c', sun: '#aebcd8', hemiSky: '#2a3a58', hemiGround: '#1a2028' }
 const GOLD = { sky: '#f2c9a4', zenith: '#87a7cc', haze: '#f0d9c4', sun: '#ffd39a', hemiSky: '#d8b89a', hemiGround: '#8a7a66' }
 
@@ -57,16 +56,13 @@ export function paletteFor(simMs: number, lat: number, lon: number): Palette {
   const fog = haze.clone().lerp(sky, 0.4)
   return {
     sky, zenith, haze, fog, sun,
-    sunIntensity: THREE.MathUtils.lerp(2.3, 0.5, night),
+    sunIntensity: THREE.MathUtils.lerp(2.55, 0.5, night),
     hemiSky, hemiGround,
-    hemiIntensity: THREE.MathUtils.lerp(0.46, 0.44, night),
-    ambient: THREE.MathUtils.lerp(0.2, 0.28, night),
+    hemiIntensity: THREE.MathUtils.lerp(0.46, 0.5, night),
+    ambient: THREE.MathUtils.lerp(0.2, 0.34, night),
     night, golden,
   }
 }
-
-const DAY_RIDGE = new THREE.Color('#7d94ab')
-const NIGHT_RIDGE = new THREE.Color('#26334a')
 
 const SKY_VERT = /* glsl */`
 varying vec3 vDir;
@@ -112,6 +108,19 @@ void main() {
   float star = smoothstep(0.16, 0.0, length(fr)) * step(0.991, rnd);
   float tw = 0.75 + 0.25 * sin(uTime * 2.0 + rnd * 40.0);
   col += vec3(0.9, 0.95, 1.0) * star * tw * uNight * (1.0 - uHaze * 0.6);
+  // Drifting clouds: cheap layered sines, bright on the sun side, mostly gone at night.
+  if (h > 0.01) {
+    vec3 cp = dir * 3.4 + vec3(uTime * 0.010, uTime * 0.003, uTime * 0.007);
+    float n = sin(cp.x * 1.7 + sin(cp.z * 2.3) * 0.8) * 0.5
+            + sin(cp.y * 2.1 + cp.x * 1.3 + 1.7) * 0.25
+            + sin(cp.z * 3.7 + cp.y * 2.9) * 0.125;
+    float cover = smoothstep(0.28, 0.62, n);
+    float veil = smoothstep(0.01, 0.3, h);
+    float cloud = cover * veil * (1.0 - uNight * 0.78);
+    float sunLit = max(dot(dir, uSunDir), 0.0);
+    vec3 cloudCol = mix(uHazeColor * 1.04, vec3(1.0), 0.5) * (0.86 + 0.3 * sunLit);
+    col = mix(col, cloudCol, cloud * 0.8);
+  }
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }
@@ -119,9 +128,6 @@ void main() {
 
 export class SkyDome {
   mesh: THREE.Mesh
-  /** Distant ridge ring at the horizon: gives the city an anchor and hides the ground edge. */
-  ridge: THREE.Mesh
-  private ridgeMat: THREE.MeshBasicMaterial
   private uniforms: {
     uSky: { value: THREE.Color }; uZenith: { value: THREE.Color }; uHazeColor: { value: THREE.Color }
     uSunColor: { value: THREE.Color }; uSunDir: { value: THREE.Vector3 }
@@ -149,34 +155,6 @@ export class SkyDome {
     })
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(9000, 40, 20), mat)
     this.mesh.renderOrder = -10
-
-    // Horizon ridge: rolling hills of varying height around the city, tinted from the fog colour each palette tick.
-    const seg = 96
-    const rnd = mulberry(20260101)
-    const R = 4300
-    const heights: number[] = []
-    for (let i = 0; i <= seg; i++) {
-      const a = (i / seg) * Math.PI * 2
-      const n = Math.sin(a * 3 + 1.7) * 0.5 + Math.sin(a * 7.3 + 0.4) * 0.3 + Math.sin(a * 13.1) * 0.2
-      heights.push(170 + n * 110 + rnd() * 110)
-    }
-    const pos: number[] = []
-    for (let i = 0; i < seg; i++) {
-      const a0 = (i / seg) * Math.PI * 2
-      const a1 = ((i + 1) / seg) * Math.PI * 2
-      const am = (a0 + a1) / 2
-      const h = (heights[i] + heights[i + 1]) / 2
-      pos.push(R * Math.cos(a0), -40, R * Math.sin(a0))
-      pos.push(R * Math.cos(a1), -40, R * Math.sin(a1))
-      pos.push(R * Math.cos(am), h, R * Math.sin(am))
-    }
-    const ridgeGeo = new THREE.BufferGeometry()
-    ridgeGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-    this.ridgeMat = new THREE.MeshBasicMaterial({ color: '#7e93ab', side: THREE.DoubleSide, fog: false })
-    this.ridge = new THREE.Mesh(ridgeGeo, this.ridgeMat)
-    this.ridge.renderOrder = -9
-    this.ridge.name = 'horizonRidge'
-    this.ridge.visible = false
   }
 
   update(palette: Palette, sunDir: THREE.Vector3, haze: number, time: number): void {
@@ -188,8 +166,5 @@ export class SkyDome {
     this.uniforms.uNight.value = palette.night
     this.uniforms.uHaze.value = haze
     this.uniforms.uTime.value = time
-    // Day: the ridge fades into the pale haze; night: it stays a dark silhouette just above the sky.
-    const tint = palette.night > 0.5 ? NIGHT_RIDGE : DAY_RIDGE
-    this.ridgeMat.color.copy(palette.fog).lerp(tint, palette.night > 0.5 ? 0.35 : 0.62)
   }
 }

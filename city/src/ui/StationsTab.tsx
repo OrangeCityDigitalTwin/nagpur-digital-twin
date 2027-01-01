@@ -31,6 +31,21 @@ export function StationsTab({ stations, simNow, onFly, onDepartures }: Props) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {/* departures first, so a pick is never buried under the long list */}
+      {selected && (
+        <div>
+          <div className="ui-section-title">Next departures · {selected.name}</div>
+          {deps.length === 0 && <div className="ui-muted">Service has ended for today.</div>}
+          {deps.map((d, i) => (
+            <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 2px', fontSize: 13.5 }}>
+              <span className="ui-line-dot" style={{ background: LINE_COLORS[d.line] ?? '#8a8378' }} aria-hidden="true" />
+              <span style={{ flex: 1 }}>to {d.to}</span>
+              <span className="ui-muted">{humanDue(d.at, simNow)}</span>
+              <span className="ui-muted" title={`Load ${Math.round(d.load * 100)}%`}>{crowd(d.load)}</span>
+            </div>
+          ))}
+        </div>
+      )}
       <input
         className="ui-input"
         placeholder="Search in English or मराठी…"
@@ -56,20 +71,6 @@ export function StationsTab({ stations, simNow, onFly, onDepartures }: Props) {
         ))}
         {found.length === 0 && <div className="ui-muted">No station matches “{query}”.</div>}
       </div>
-      {selected && (
-        <div>
-          <div className="ui-section-title">Next departures · {selected.name}</div>
-          {deps.length === 0 && <div className="ui-muted">Service has ended for today.</div>}
-          {deps.map((d, i) => (
-            <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 2px', fontSize: 13.5 }}>
-              <span className="ui-line-dot" style={{ background: LINE_COLORS[d.line] ?? '#8a8378' }} aria-hidden="true" />
-              <span style={{ flex: 1 }}>to {d.to}</span>
-              <span className="ui-muted">{humanDue(d.at, simNow)}</span>
-              <span className="ui-muted" title={`Load ${Math.round(d.load * 100)}%`}>{crowd(d.load)}</span>
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   )
 }

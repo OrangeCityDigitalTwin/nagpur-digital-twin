@@ -1,4 +1,5 @@
 /** Info card for the picked thing: building, station, train, landmark or road. */
+import { X } from 'lucide-react'
 import type { Picked } from '../contract'
 
 const KIND_LABEL: Record<Picked['kind'], string> = {
@@ -22,7 +23,7 @@ export function InfoCard({ picked, onClose, onFly }: Props) {
         <strong style={{ fontSize: 15.5 }}>{picked.title}</strong>
         <span className="ui-muted">{KIND_LABEL[picked.kind]}</span>
         <button type="button" className="ui-btn" aria-label="Close" style={{ marginLeft: 'auto', padding: '2px 8px', fontSize: 13 }} onClick={onClose}>
-          ✕
+          <X size={14} aria-hidden="true" />
         </button>
       </div>
       {picked.lines.length > 0 && (

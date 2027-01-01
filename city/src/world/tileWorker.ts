@@ -1,4 +1,4 @@
-/** Builds tile geometry off the main thread: buildings, roads, trees and generated houses. */
+/** Builds tile geometry off the main thread: buildings, roads and trees. */
 import { buildBuildings, buildRoads, buildTrees, mulberry } from './builders'
 import type { BuildingInput, RoadInput, TreeInput } from './builders'
 import type { TileRequest, TileResult, WorkerIn, WorkerOut } from './workerTypes'
@@ -72,53 +72,15 @@ function blocked(x: number, z: number): boolean {
   return nearLines(x, z, 4)
 }
 
-/** Fills sparse residential tiles with generated houses along the streets. */
-function generateHouses(roads: RoadInput[], existing: number, seed: number): BuildingInput[] {
-  const houses: BuildingInput[] = []
-  if (existing >= 30) return houses
-  const residential = roads.filter((r) => r.cls >= 3 && r.pts.length > 1)
-  if (residential.length < 3) return houses
-  const rnd = mulberry(seed)
-  for (const road of residential) {
-    for (let i = 0; i + 1 < road.pts.length && houses.length < 140; i++) {
-      const p = road.pts[i], q = road.pts[i + 1]
-      const dx = q[0] - p[0], dz = q[1] - p[1]
-      const len = Math.hypot(dx, dz)
-      if (len < 1) continue
-      const ux = dx / len, uz = dz / len
-      const nx = -uz, nz = ux
-      let t = 8 + rnd() * 8
-      while (t + 10 < len && houses.length < 140) {
-        for (const side of [1, -1]) {
-          const offset = road.width / 2 + 5 + rnd() * 6
-          const cx = p[0] + ux * t + nx * side * offset
-          const cz = p[1] + uz * t + nz * side * offset
-          if (blocked(cx, cz)) continue
-          if (rnd() < 0.25) { t += 6 + rnd() * 8; continue }
-          const w = 7 + rnd() * 4, d = 6 + rnd() * 3
-          const ang = Math.atan2(uz, ux) + (rnd() - 0.5) * 0.4
-          const ca = Math.cos(ang), sa = Math.sin(ang)
-          const corner = (ax: number, az: number): [number, number] => [cx + ax * ca - az * sa, cz + ax * sa + az * ca]
-          const pts: [number, number][] = [corner(-w / 2, -d / 2), corner(w / 2, -d / 2), corner(w / 2, d / 2), corner(-w / 2, d / 2)]
-          houses.push({ pts, h: 3.5 + rnd() * 6.5, kind: 0, known: false, simulated: true, seed: rnd() })
-          t += w / 2 + 2
-        }
-        t += 9 + rnd() * 7
-      }
-    }
-  }
-  return houses
-}
-
 /** Lines residential and secondary streets with street trees so the city reads green. */
 function generateTrees(roads: RoadInput[], seed: number): TreeInput[] {
   const trees: TreeInput[] = []
   const rnd = mulberry(seed)
   for (const road of roads) {
     if (road.pts.length < 2) continue
-    const spacing = road.cls >= 3 ? 15 : 24
+    const spacing = road.cls >= 3 ? 9 : 14
     const off = road.width / 2 + 2.2
-    for (let i = 0; i + 1 < road.pts.length && trees.length < 110; i++) {
+    for (let i = 0; i + 1 < road.pts.length && trees.length < 380; i++) {
       const p = road.pts[i], q = road.pts[i + 1]
       const dx = q[0] - p[0], dz = q[1] - p[1]
       const len = Math.hypot(dx, dz)
@@ -126,7 +88,7 @@ function generateTrees(roads: RoadInput[], seed: number): TreeInput[] {
       const ux = dx / len, uz = dz / len
       const nx = -uz, nz = ux
       let t = 6 + rnd() * 6
-      while (t + 4 < len && trees.length < 110) {
+      while (t + 4 < len && trees.length < 380) {
         for (const side of [1, -1]) {
           const cx = p[0] + ux * t + nx * side * off
           const cz = p[1] + uz * t + nz * side * off
@@ -139,8 +101,8 @@ function generateTrees(roads: RoadInput[], seed: number): TreeInput[] {
   return trees
 }
 
-function decodeTile(data: { b: number[][]; r: number[][]; t: number[][] }, col: number, row: number): TileResult {
-  void col; void row
+function decodeTile(data: { b: number[][]; r: number[][]; t: number[][] }, col: number, row: number, detail: 'near' | 'far'): TileResult {
+  const near = detail === 'near'
   const buildings: BuildingInput[] = []
   const roads: RoadInput[] = []
   const trees: TreeInput[] = []
@@ -169,23 +131,26 @@ function decodeTile(data: { b: number[][]; r: number[][]; t: number[][] }, col: 
   }
   for (const t of data.t) trees.push({ x: t[0] / 10, z: t[1] / 10, seed: rnd() })
   for (const tr of generateTrees(roads, 555 + col * 31 + row * 17)) trees.push(tr)
-  for (const h of generateHouses(roads, data.b.length, 777 + col * 91 + row * 47)) buildings.push(h)
-  const building = buildBuildings(buildings)
-  const packedRoads = buildRoads(roads, true, true)
+  const building = buildBuildings(buildings, near)
+  const packedRoads = buildRoads(roads, near, near)
   const packedTrees = buildTrees(trees)
-  return { type: 'tile', col, row, building, roads: packedRoads, trees: packedTrees }
+  return { type: 'tile', col, row, detail, building, roads: packedRoads, trees: packedTrees }
 }
 
 async function handleTile(req: TileRequest): Promise<void> {
+  const t0 = performance.now()
   const url = `${baseUrl}/tiles/${req.col}_${req.row}.json`
   const response = await fetch(url)
   if (!response.ok) {
     ctx.postMessage({ type: 'miss', col: req.col, row: req.row }, [])
     return
   }
+  const tFetch = performance.now() - t0
   const data = (await response.json()) as { b: number[][]; r: number[][]; t: number[][] }
-  const result = decodeTile(data, req.col, req.row)
-  ctx.postMessage(result)
+  const tJson = performance.now() - t0
+  const result = decodeTile(data, req.col, req.row, req.detail)
+  const tBuild = performance.now() - t0
+  ctx.postMessage({ ...result, timing: { fetchMs: Math.round(tFetch), jsonMs: Math.round(tJson), buildMs: Math.round(tBuild) } })
 }
 
 ctx.onmessage = (event: { data: WorkerIn }) => {

@@ -18,10 +18,10 @@ interface Flight {
 export class CameraRig {
   camera: THREE.PerspectiveCamera
   mode: ViewMode = 'orbit'
-  target = new THREE.Vector3(0, 0, 0)
-  azimuth = 2.35
-  polar = 1.22
-  distance = 420
+  target = new THREE.Vector3(-45, 0, 8)
+  azimuth = 0.75
+  polar = 1.10
+  distance = 92
   speed = 1
   onFirstInput: (() => void) | null = null
   tourStops: Spot[] = []
@@ -55,11 +55,12 @@ export class CameraRig {
     dom.addEventListener('contextmenu', this.onContextMenu)
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
-    // Intro flight: start high and far, settle into the Sitabuldi view.
+    // Intro flight: start high and far, settle into a low tilted view of the Sitabuldi
+    // viaduct with the city beyond, within 2 s.
     this.introT = 0
-    this.distance = 1500
-    this.polar = 0.72
-    this.azimuth = 1.2
+    this.distance = 340
+    this.polar = 0.8
+    this.azimuth = 1.5
     this.applyOrbit()
   }
 
@@ -212,11 +213,11 @@ export class CameraRig {
     if (this.disposed) return
     if (this.intro) {
       this.introT += dt
-      const t = Math.min(1, this.introT / 5)
+      const t = Math.min(1, this.introT / 1.8)
       const e = 1 - Math.pow(1 - t, 3)
-      this.distance = THREE.MathUtils.lerp(1500, 420, e)
-      this.polar = THREE.MathUtils.lerp(0.72, 1.22, e)
-      this.azimuth = THREE.MathUtils.lerp(1.2, 2.35, e)
+      this.distance = THREE.MathUtils.lerp(340, 185, e)
+      this.polar = THREE.MathUtils.lerp(0.8, 1.26, e)
+      this.azimuth = THREE.MathUtils.lerp(1.5, 0.85, e)
       this.applyOrbit()
       if (t >= 1) this.intro = false
       return

@@ -1,8 +1,9 @@
 /**
- * The city interface: panel with three tabs, top-right controls, info cards,
+ * The city interface: panel with four tabs, floating controls, info cards,
  * loading view, about dialog and the always-visible credit corner.
  */
 import { useEffect, useRef, useState } from 'react'
+import { Ticket as TicketIcon } from 'lucide-react'
 import * as THREE from 'three'
 import type { Layer, Picked, Spot, Trip, ViewMode, Weather, World, Transit } from '../contract'
 import { Loading } from './Loading'
@@ -11,10 +12,12 @@ import { Panel, type Tab } from './Panel'
 import { TripPlanner } from './TripPlanner'
 import { StationsTab } from './StationsTab'
 import { CityTab } from './CityTab'
+import { LearnTab } from './LearnTab'
 import { TicketSection } from './TicketSection'
 import { InfoCard } from './InfoCard'
 import type { CityData } from './stand-in/data'
 import { cityData } from './stand-in/data'
+import { describePlace } from './lib/notes'
 import { loadTickets, saveTickets, loadMarket, saveMarket, marketPrice, type Ticket, type MarketOffer } from './lib/store'
 import { ticketCode } from './lib/qr'
 import { timeHM } from './lib/format'
@@ -59,10 +62,12 @@ export function Ui({ world, transit }: Props) {
   const [fromPick, setFromPick] = useState<Spot | null>(null)
   const [toPick, setToPick] = useState<Spot | null>(null)
   const [trips, setTrips] = useState<Trip[] | null>(null)
+  const [showTickets, setShowTickets] = useState(false)
   const [tickets, setTickets] = useState<Ticket[]>(() => loadTickets())
   const [offers, setOffers] = useState<MarketOffer[]>(() => loadMarket())
   const [gateFor, setGateFor] = useState<string | null>(null)
   const [about, setAbout] = useState(false)
+  const ticketRef = useRef<HTMLDivElement>(null)
 
   // loading
   useEffect(() => {
@@ -93,17 +98,24 @@ export function Ui({ world, transit }: Props) {
     return () => window.clearInterval(id)
   }, [world, transit])
 
-  // picking
+  // picking: enrich landmark picks with two or three honest sentences from the data
   useEffect(() => {
     return world.onPick((p) => {
-      setPicked(p)
+      let enriched: Picked | undefined = p
+      if (p && p.kind === 'landmark' && data) {
+        const title = p.title
+        const match = [...data.places, ...data.landmarks].find((pl) => pl.name === title)
+        if (match) enriched = { ...p, lines: describePlace(match, transit.stations) }
+      }
+      setPicked(enriched)
       const target = pickTargetRef.current
       if (target && p) {
         if (target === 'from') { setFromPick(p.at); setFrom('') } else { setToPick(p.at); setTo('') }
         setPickTarget(null)
       }
     })
-  }, [world])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [world, data])
 
   // phone layout
   useEffect(() => {
@@ -134,7 +146,7 @@ export function Ui({ world, transit }: Props) {
     }
   }, [world])
 
-  // keyboard: t/s/c tabs, / search, Esc close, +/- zoom
+  // keyboard: t/s/c/l tabs, / search, Esc close, +/- zoom (listed in the (i) dialog)
   useEffect(() => {
     function onKey(e: KeyboardEvent): void {
       const el = e.target as HTMLElement | null
@@ -146,6 +158,7 @@ export function Ui({ world, transit }: Props) {
       if (e.key === 't') setTab('trip')
       else if (e.key === 's') { setTab('stations'); window.requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input[aria-label="Search stations in English or Marathi"]')?.focus()) }
       else if (e.key === 'c') setTab('city')
+      else if (e.key === 'l') setTab('learn')
       else if (e.key === '/') { e.preventDefault(); setTab('stations'); window.requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input[aria-label="Search stations in English or Marathi"]')?.focus()) }
       else if (e.key === 'Escape') { setPicked(undefined); setAbout(false); setSheetExpanded(false) }
       else if (e.key === '+' || e.key === '=') zoom(-240)
@@ -197,6 +210,16 @@ export function Ui({ world, transit }: Props) {
     const next = [...tickets, t]
     setTickets(next)
     saveTickets(next)
+    setShowTickets(true)
+    // on phones the 90px peek hides the ticket, so open the sheet and scroll to it
+    if (isPhone) setSheetExpanded(true)
+    // scroll the new ticket to the top of the panel: a scrollIntoView "nearest" here moves
+    // only a few pixels and reads as no feedback at all
+    window.setTimeout(() => {
+      const el = ticketRef.current
+      const scroller = el?.closest('.ui-scroll') as HTMLElement | null
+      if (el && scroller) scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8
+    }, 80)
   }
 
   function sellTicket(t: Ticket): void {
@@ -266,6 +289,8 @@ export function Ui({ world, transit }: Props) {
 
   return (
     <>
+      <a className="ui-skip" href="#ui-panel">Skip to the trip planner</a>
+
       <TopBar
         simNow={simNow}
         heading={heading}
@@ -276,6 +301,7 @@ export function Ui({ world, transit }: Props) {
         layers={layers}
         trainsRunning={trainsRunning}
         shareUrl={shareUrl()}
+        isPhone={isPhone}
         onTime={(min) => {
           world.clock.set(utcMidnightMs() + (min - 330) * 60_000)
           setSimNow(world.clock.now())
@@ -310,6 +336,7 @@ export function Ui({ world, transit }: Props) {
           const t = groundTarget()
           void world.flyTo(t, { heading: 0, seconds: 0.5 })
         }}
+        onShare={() => { void navigator.clipboard?.writeText(shareUrl()).catch(() => undefined) }}
         onAbout={() => setAbout(true)}
       />
 
@@ -331,19 +358,26 @@ export function Ui({ world, transit }: Props) {
               pickTarget={pickTarget}
               onPickTarget={setPickTarget}
               trips={trips}
-              onPlan={(f, t, at) => setTrips(transit.plan(f, t, at))}
+              onPlan={(f, t, at) => { setTrips(transit.plan(f, t, at)); setShowTickets(true); if (isPhone) setSheetExpanded(true) }}
               onSee={(trip) => { void seeTrip(trip) }}
               onBuy={buyTicket}
             />
-            <div style={{ borderTop: '1px solid var(--c-border)', paddingTop: 12 }}>
-              <TicketSection tickets={tickets} offers={offers} simNow={simNow} gateFor={gateFor} onSell={sellTicket} onBuyOffer={buyOffer} onGate={gateTicket} />
-            </div>
-            <div style={{ borderTop: '1px solid var(--c-border)', paddingTop: 12 }}>
-              <div className="ui-section-title" style={{ marginTop: 0 }}>Keyboard</div>
-              <div className="ui-muted" style={{ fontSize: 12.5, lineHeight: 1.7 }}>
-                <strong>T</strong> trip planner · <strong>S</strong> stations · <strong>C</strong> city · <strong>/</strong> search · <strong>Esc</strong> close · <strong>+</strong> / <strong>−</strong> zoom
+            {(trips || showTickets) && (
+              <div ref={ticketRef} style={{ borderTop: '1px solid var(--c-border)', paddingTop: 12 }}>
+                <TicketSection tickets={tickets} offers={offers} simNow={simNow} gateFor={gateFor} onSell={sellTicket} onBuyOffer={buyOffer} onGate={gateTicket} />
               </div>
-            </div>
+            )}
+            {!trips && !showTickets && (
+              <button
+                type="button"
+                className="ui-btn"
+                style={{ alignSelf: 'flex-start', border: '1px solid var(--c-border-strong)', background: 'var(--c-surface)' }}
+                onClick={() => setShowTickets(true)}
+              >
+                <TicketIcon size={15} aria-hidden="true" />
+                {tickets.length > 0 ? `Tickets (${tickets.length})` : 'Tickets'}
+              </button>
+            )}
           </div>
         )}
         {tab === 'stations' && (
@@ -359,11 +393,14 @@ export function Ui({ world, transit }: Props) {
             data={data}
             onFly={(spot, title) => {
               void world.flyTo(spot, { distance: 320, pitch: 0.32, seconds: 1.4 })
-              setPicked({ kind: 'landmark', id: title, title, lines: ['Tap a landmark in the city for more'], at: spot })
+              const match = data ? [...data.places, ...data.landmarks].find((pl) => pl.name === title) : undefined
+              const lines = match && data ? describePlace(match, transit.stations) : ['Tap a landmark in the city for more']
+              setPicked({ kind: 'landmark', id: title, title, lines, at: spot })
             }}
             onTour={() => { setMode('tour'); world.setMode('tour') }}
           />
         )}
+        {tab === 'learn' && <LearnTab data={data} transit={transit} />}
       </Panel>
 
       {picked && (
@@ -380,9 +417,15 @@ export function Ui({ world, transit }: Props) {
           <span style={{ fontSize: 13.5, lineHeight: 1.55 }}>
             A playful 3D model of central Nagpur around Sitabuldi. Buildings and streets come from OpenStreetMap data; the metro lines, times and crowds are simulated for play.
           </span>
+          <div style={{ fontSize: 13 }}>
+            <strong>Keyboard:</strong> <strong>T</strong> trip planner · <strong>S</strong> stations · <strong>C</strong> city · <strong>L</strong> learn · <strong>/</strong> search stations · <strong>Esc</strong> close · <strong>+</strong> / <strong>−</strong> zoom
+          </div>
           <span style={{ fontSize: 13 }}>
             Map data © OpenStreetMap contributors —{' '}
             <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">openstreetmap.org/copyright</a>
+          </span>
+          <span style={{ fontSize: 13 }}>
+            <a href="https://github.com/orangecitydigitaltwin" target="_blank" rel="noreferrer">Contribute on GitHub</a>
           </span>
           <strong style={{ fontSize: 13 }}>Simulation. Not an official service of Maha Metro or the city.</strong>
           <button type="button" className="ui-primary" onClick={() => setAbout(false)}>Close</button>

@@ -131,8 +131,8 @@ export class Lamps {
 
   setNight(night: number): void {
     const n = Math.min(1, night)
-    this.glowMat.opacity = n * 0.9
-    this.poolMat.opacity = n * 0.62
+    this.glowMat.opacity = n
+    this.poolMat.opacity = n * 0.78
     this.headMat.emissive.setRGB(1.0 * n, 0.66 * n, 0.35 * n)
     this.group.visible = night > 0.02 || this.count === 0
   }

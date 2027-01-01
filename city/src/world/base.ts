@@ -1,8 +1,10 @@
 /** Static ground layer: ground disc, water with shoreline, parks, forest, rivers, rails, runway, apron and far-view major roads. */
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { buildPolygons, buildRibbon, buildRoads } from './builders'
-import { flatMaterial } from './materials'
+import { buildPolygons, buildRibbon, buildRoads, buildTrees } from './builders'
+import { flatMaterial, makeWaterMaterial } from './materials'
+import type { WaterMaterial } from './materials'
+import { makeTreeMeshes, sampleAreaTrees } from './trees'
 import type { MeshPack } from './builders'
 
 export interface BaseData {
@@ -40,25 +42,32 @@ function decodePolyline(line: number[], start: number): [number, number][] {
 export class BaseLayer {
   group = new THREE.Group()
   water: THREE.Mesh
+  waterMat: WaterMaterial
   parks: THREE.Mesh
   forest: THREE.Mesh
+  treesMesh: THREE.Group
   roads: THREE.Mesh
   rivers: THREE.Mesh | null = null
   private extras: THREE.Mesh[] = []
 
   constructor(data: BaseData, names: string[]) {
     // Ground: a large disc that fades into fog, never ending in a visible edge.
-    const ground = new THREE.CircleGeometry(16000, 64)
+    const ground = new THREE.CircleGeometry(16000, 128)
     ground.rotateX(-Math.PI / 2)
     const gPos = ground.getAttribute('position')
     const gColor = new Float32Array(gPos.count * 3)
-    // Dusty urban ground, not a green field: parks and trees keep the green, so the city reads as concrete and dust.
-    const base = new THREE.Color('#b7ae9c')
-    const alt = new THREE.Color('#9d9483')
+    // Warm beige and concrete, not a green field: parks and trees keep the green.
+    const base = new THREE.Color('#c9b393')
+    const alt = new THREE.Color('#a6947a')
     for (let i = 0; i < gPos.count; i++) {
       const x = gPos.getX(i), z = gPos.getZ(i)
-      const n = (Math.sin(x * 0.0021) * Math.cos(z * 0.0017) + Math.sin(x * 0.0007 + 2.1) * Math.cos(z * 0.0009 - 1.3)) * 0.25 + 0.5
-      const c = base.clone().lerp(alt, n * 0.8)
+      const n =
+        (Math.sin(x * 0.0021) * Math.cos(z * 0.0017) +
+          Math.sin(x * 0.0007 + 2.1) * Math.cos(z * 0.0009 - 1.3) +
+          Math.sin(x * 0.00031 + 5.7) * Math.cos(z * 0.00027 + 2.9)) *
+          0.1667 +
+        0.5
+      const c = base.clone().lerp(alt, n)
       gColor[i * 3] = c.r; gColor[i * 3 + 1] = c.g; gColor[i * 3 + 2] = c.b
     }
     ground.setAttribute('color', new THREE.BufferAttribute(gColor, 3))
@@ -68,18 +77,27 @@ export class BaseLayer {
     groundMesh.name = 'ground'
     this.group.add(groundMesh)
 
-    const waterMat = flatMaterial({ transparent: true, opacity: 0.96 })
-    this.water = new THREE.Mesh(geometryOf(buildPolygons(data.water, 0.015, '#5f7d8c', true)), waterMat)
+    this.waterMat = makeWaterMaterial()
+    this.water = new THREE.Mesh(geometryOf(buildPolygons(data.water, 0.015, '#5f7d8c', true)), this.waterMat.material)
     this.water.name = 'water'
     this.group.add(this.water)
 
-    this.parks = new THREE.Mesh(geometryOf(buildPolygons(data.park, 0.05, '#7ba45e')), flatMaterial())
+    this.parks = new THREE.Mesh(geometryOf(buildPolygons(data.park, 0.05, '#4a9e48')), flatMaterial())
     this.parks.name = 'parks'
     this.group.add(this.parks)
 
-    this.forest = new THREE.Mesh(geometryOf(buildPolygons(data.forest, 0.055, '#557c46')), flatMaterial())
+    this.forest = new THREE.Mesh(geometryOf(buildPolygons(data.forest, 0.055, '#3a7a3e')), flatMaterial())
     this.forest.name = 'forest'
     this.group.add(this.forest)
+
+    // Trees inside parks and forests, as instanced trunk + canopy meshes.
+    const treeInputs = [
+      ...sampleAreaTrees(data.park, 8123, 300, 140),
+      ...sampleAreaTrees(data.forest, 4241, 900, 60),
+    ]
+    this.treesMesh = makeTreeMeshes(buildTrees(treeInputs)).group
+    this.treesMesh.name = 'areaTrees'
+    this.group.add(this.treesMesh)
 
     const apron = new THREE.Mesh(geometryOf(buildPolygons(data.apron, 0.07, '#9b968c')), flatMaterial())
     apron.name = 'apron'
@@ -91,7 +109,7 @@ export class BaseLayer {
     for (const line of data.river) riverGeos.push(geometryOf(buildRibbon(line, 0.03, '#5f7d8c')))
     const riverMerged = mergeGeometries(riverGeos)
     if (riverMerged) {
-      this.rivers = new THREE.Mesh(riverMerged, waterMat)
+      this.rivers = new THREE.Mesh(riverMerged, this.waterMat.material)
       this.rivers.name = 'rivers'
       this.group.add(this.rivers)
     }
@@ -124,6 +142,7 @@ export class BaseLayer {
       const m = o as THREE.Mesh
       if (m.isMesh) m.geometry.dispose()
     })
+    this.waterMat.material.dispose()
     this.group.removeFromParent()
   }
 }

@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" role="img" aria-label="Block diagram of phase three, planned: people, edits, photos and feedback meet at a community hub and a review before updating the city">
+<title>Block diagram of phase three, planned: people, edits, photos and feedback meet at a community hub and a review before updating the city</title>
+<rect width="1280" height="720" fill="#fdf8f2"/>
+<defs><marker id="arrowc2410c" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1 1 L11 6 L1 11 z" fill="#c2410c"/></marker>
+<marker id="arrow0e7490" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1 1 L11 6 L1 11 z" fill="#0e7490"/></marker>
+<marker id="arrow15803d" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1 1 L11 6 L1 11 z" fill="#15803d"/></marker>
+<marker id="arrow7e22ce" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1 1 L11 6 L1 11 z" fill="#7e22ce"/></marker>
+<marker id="arrow64748b" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1 1 L11 6 L1 11 z" fill="#64748b"/></marker></defs>
+<rect x="16" y="16" width="1248" height="688" rx="24" fill="none" stroke="#3b2f2a" stroke-opacity="0.12" stroke-width="2"/>
+<text x="40" y="56" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="26" font-weight="700" fill="#3b2f2a">Phase 3 · the community</text>
+<rect x="950" y="30" width="290" height="36" rx="18" fill="#7e22ce" opacity="0.15"/><text x="1095" y="54" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="17" font-weight="600" fill="#7e22ce">Planned, not built</text>
+<rect x="40" y="110" width="320" height="88" rx="14" fill="#ffedd5" stroke="#c2410c" stroke-width="2.5"/>
+<g transform="translate(54 140) scale(1.15)" fill="none" stroke="#c2410c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M2.5 20a6.5 6.5 0 0 1 13 0 M16.5 11.5a3 3 0 1 0 2-5.6 M17 20a6.5 6.5 0 0 0-2.5-5"/></g>
+<text x="95" y="142" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="18" font-weight="700" fill="#3b2f2a">You</text>
+<text x="95" y="170" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" fill="#6b5d55">walk, look, correct what you know</text>
+<rect x="40" y="235" width="320" height="88" rx="14" fill="#dcfce7" stroke="#15803d" stroke-width="2.5"/>
+<g transform="translate(54 265) scale(1.15)" fill="none" stroke="#15803d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z M14.5 5.5l3 3"/></g>
+<text x="95" y="267" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="18" font-weight="700" fill="#3b2f2a">Open data edits</text>
+<text x="95" y="295" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" fill="#6b5d55">small honest changes</text>
+<rect x="40" y="360" width="320" height="88" rx="14" fill="#cffafe" stroke="#0e7490" stroke-width="2.5"/>
+<g transform="translate(54 390) scale(1.15)" fill="none" stroke="#0e7490" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></g>
+<text x="95" y="392" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="18" font-weight="700" fill="#3b2f2a">Photos and places</text>
+<text x="95" y="420" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" fill="#6b5d55">landmarks, names, streets</text>
+<rect x="40" y="485" width="320" height="88" rx="14" fill="#e2e8f0" stroke="#475569" stroke-width="2.5"/>
+<g transform="translate(54 515) scale(1.15)" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-5 4v-4H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z M7 8h10 M7 12h6"/></g>
+<text x="95" y="517" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="18" font-weight="700" fill="#3b2f2a">Feedback</text>
+<text x="95" y="545" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" fill="#6b5d55">what is wrong or missing</text>
+<rect x="500" y="200" width="320" height="100" rx="14" fill="#f3e8ff" stroke="#7e22ce" stroke-width="2.5"/>
+<g transform="translate(514 236) scale(1.15)" fill="none" stroke="#7e22ce" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M3 12h18 M12 3c2.5 2.4 3.8 5.4 3.8 9s-1.3 6.6-3.8 9 M12 3c-2.5 2.4-3.8 5.4-3.8 9s1.3 6.6 3.8 9"/></g>
+<text x="555" y="232" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="19" font-weight="700" fill="#3b2f2a">Community hub</text>
+<text x="555" y="260" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" fill="#6b5d55">one open place for all of it</text>
+<rect x="920" y="200" width="320" height="100" rx="14" fill="#ffe4e6" stroke="#be123c" stroke-width="2.5"/>
+<g transform="translate(934 236) scale(1.15)" fill="none" stroke="#be123c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 3v6c0 5-3.4 8.4-8 11-4.6-2.6-8-6-8-11V5z M8.5 12l2.5 2.5 4.5-4.5"/></g>
+<text x="975" y="232" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="19" font-weight="700" fill="#3b2f2a">Review</text>
+<text x="975" y="260" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" fill="#6b5d55">many eyes before it lands</text>
+<path d="M 368 154.0 L 494 208.0" fill="none" stroke="#7e22ce" stroke-width="7" stroke-linecap="round" stroke-dasharray="14 10" marker-end="url(#arrow7e22ce)"/>
+<circle r="5" fill="#fff" stroke="#7e22ce" stroke-width="2"><animateMotion dur="2.7s" begin="0.0s" repeatCount="indefinite" path="M 368 154.0 L 494 208.0"/></circle>
+<circle r="5" fill="#fff" stroke="#7e22ce" stroke-width="2"><animateMotion dur="2.7s" begin="0.9s" repeatCount="indefinite" path="M 368 154.0 L 494 208.0"/></circle>
+<circle r="5" fill="#fff" stroke="#7e22ce" stroke-width="2"><animateMotion dur="2.7s" begin="1.8s" repeatCount="indefinite" path="M 368 154.0 L 494 208.0"/></circle>
+<circle cx="430.0" cy="156.0" r="15" fill="#fff" stroke="#7e22ce" stroke-width="3"/><text x="430.0" y="162.0" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" font-weight="700" fill="#7e22ce">1</text>
+<path d="M 368 279.0 L 494 236.0" fill="none" stroke="#7e22ce" stroke-width="7" stroke-linecap="round" stroke-dasharray="14 10" marker-end="url(#arrow7e22ce)"/>
+<circle r="5" fill="#fff" stroke="#7e22ce" stroke-width="2"><animateMotion dur="2.7s" begin="0.0s" repeatCount="indefinite" path="M 368 279.0 L 494 236.0"/></circle>
+<circle r="5" fill="#fff" stroke="#7e22ce" stroke-width="2"><animateMotion dur="2.7s" begin="0.9s" repeatCount="indefinite" path="M 368 279.0 L 494 236.0"/></circle>
+<circle r="5" fill="#fff" stroke="#7e22ce" stroke-width="2"><animateMotion dur="2.7s" begin="1.8s" repeatCount="indefinite" path="M 368 279.0 L 494 236.0"/></circle>
+<circle cx="430.0" cy="218.5" r="15" fill="#fff" stroke="#7e22ce" stroke-width="3"/><text x="430.0" y="224.5" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" font-weight="700" fill="#7e22ce">2</text>
+<path d="M 368 404.0 L 494 264.0" fill="none" stroke="#7e22ce" stroke-width="7" stroke-linecap="round" stroke-dasharray="14 10" marker-end="url(#arrow7e22ce)"/>
+<circle r="5" fill="#fff" stroke="#7e22ce" stroke-width="2"><animateMotion dur="2.7s" begin="0.0s" repeatCount="indefinite" path="M 368 404.0 L 494 264.0"/></circle>
+<circle r="5" fill="#fff" stroke="#7e22ce" stroke-width="2"><animateMotion dur="2.7s" begin="0.9s" repeatCount="indefinite" path="M 368 404.0 L 494 264.0"/></circle>
+<circle r="5" fill="#fff" stroke="#7e22ce" stroke-width="2"><animateMotion dur="2.7s" begin="1.8s" repeatCount="indefinite" path="M 368 404.0 L 494 264.0"/></circle>
+<circle cx="430.0" cy="281.0" r="15" fill="#fff" stroke="#7e22ce" stroke-width="3"/><text x="430.0" y="287.0" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" font-weight="700" fill="#7e22ce">3</text>
+<path d="M 368 529.0 L 494 292.0" fill="none" stroke="#7e22ce" stroke-width="7" stroke-linecap="round" stroke-dasharray="14 10" marker-end="url(#arrow7e22ce)"/>
+<circle r="5" fill="#fff" stroke="#7e22ce" stroke-width="2"><animateMotion dur="2.7s" begin="0.0s" repeatCount="indefinite" path="M 368 529.0 L 494 292.0"/></circle>
+<circle r="5" fill="#fff" stroke="#7e22ce" stroke-width="2"><animateMotion dur="2.7s" begin="0.9s" repeatCount="indefinite" path="M 368 529.0 L 494 292.0"/></circle>
+<circle r="5" fill="#fff" stroke="#7e22ce" stroke-width="2"><animateMotion dur="2.7s" begin="1.8s" repeatCount="indefinite" path="M 368 529.0 L 494 292.0"/></circle>
+<circle cx="430.0" cy="343.5" r="15" fill="#fff" stroke="#7e22ce" stroke-width="3"/><text x="430.0" y="349.5" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" font-weight="700" fill="#7e22ce">4</text>
+<path d="M 828 250 L 912 250" fill="none" stroke="#7e22ce" stroke-width="7" stroke-linecap="round" stroke-dasharray="14 10" marker-end="url(#arrow7e22ce)"/>
+<circle r="5" fill="#fff" stroke="#7e22ce" stroke-width="2"><animateMotion dur="2.7s" begin="0.0s" repeatCount="indefinite" path="M 828 250 L 912 250"/></circle>
+<circle r="5" fill="#fff" stroke="#7e22ce" stroke-width="2"><animateMotion dur="2.7s" begin="0.9s" repeatCount="indefinite" path="M 828 250 L 912 250"/></circle>
+<circle r="5" fill="#fff" stroke="#7e22ce" stroke-width="2"><animateMotion dur="2.7s" begin="1.8s" repeatCount="indefinite" path="M 828 250 L 912 250"/></circle>
+<circle cx="870.0" cy="222" r="15" fill="#fff" stroke="#7e22ce" stroke-width="3"/><text x="870.0" y="228" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" font-weight="700" fill="#7e22ce">5</text>
+<path d="M 1080.0 308 C 1080.0 640, 200.0 640, 200.0 571" fill="none" stroke="#7e22ce" stroke-width="7" stroke-linecap="round" stroke-dasharray="14 10" marker-end="url(#arrow7e22ce)"/>
+<circle r="5" fill="#fff" stroke="#7e22ce" stroke-width="2"><animateMotion dur="2.7s" begin="0.0s" repeatCount="indefinite" path="M 1080.0 308 C 1080.0 640, 200.0 640, 200.0 571"/></circle>
+<circle r="5" fill="#fff" stroke="#7e22ce" stroke-width="2"><animateMotion dur="2.7s" begin="0.9s" repeatCount="indefinite" path="M 1080.0 308 C 1080.0 640, 200.0 640, 200.0 571"/></circle>
+<circle r="5" fill="#fff" stroke="#7e22ce" stroke-width="2"><animateMotion dur="2.7s" begin="1.8s" repeatCount="indefinite" path="M 1080.0 308 C 1080.0 640, 200.0 640, 200.0 571"/></circle>
+<circle cx="640" cy="616" r="15" fill="#fff" stroke="#7e22ce" stroke-width="3"/><text x="640" y="622" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" font-weight="700" fill="#7e22ce">6</text>
+<text x="40" y="690" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="17" fill="#6b5d55">Every visitor can improve the twin: changes, photos and feedback, reviewed openly.</text>
+</svg>

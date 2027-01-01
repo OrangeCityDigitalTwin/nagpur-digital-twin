@@ -21,17 +21,23 @@ if (vWall > 0.5 && vWin.y > 2.2) {
   vec2 g = vWin / cell;
   vec2 id = floor(g);
   vec2 f = fract(g);
-  float mx = smoothstep(0.18, 0.30, f.x) * (1.0 - smoothstep(0.70, 0.82, f.x));
-  float my = smoothstep(0.22, 0.34, f.y) * (1.0 - smoothstep(0.72, 0.84, f.y));
-  float mask = mx * my;
+  float mx = smoothstep(0.20, 0.28, f.x) * (1.0 - smoothstep(0.72, 0.80, f.x));
+  float my = smoothstep(0.24, 0.32, f.y) * (1.0 - smoothstep(0.76, 0.84, f.y));
+  float pane = mx * my;
+  // Light cream frame around each pane.
+  float ox = smoothstep(0.13, 0.19, f.x) * (1.0 - smoothstep(0.81, 0.87, f.x));
+  float oy = smoothstep(0.17, 0.23, f.y) * (1.0 - smoothstep(0.83, 0.89, f.y));
+  float frame = clamp(ox * oy - pane, 0.0, 1.0);
   vec2 fw = max(fwidth(vWin), vec2(1e-4));
   float px = min(cell.x / fw.x, cell.y / fw.y);
-  float fade = smoothstep(1.5, 5.0, px);
-  float m = mix(0.30, mask, fade);
+  float fade = smoothstep(1.2, 4.5, px);
+  float m = pane * fade;
+  float fm = frame * fade;
   float r = wHash(id + vSeed * 31.7);
   float r2 = wHash(id * 1.7 + vSeed * 7.3);
   float lit = step(0.62, r) * (0.45 + 0.75 * r2);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.16, 0.20), m * 0.75);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.90, 0.84), fm * 0.55);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.13, 0.17), m * 0.78);
   winLit = lit * uNight * m;
 }
 `
@@ -69,11 +75,55 @@ vWall = aWall;`)
   }
 }
 
-/** Plain vertex-coloured Lambert surface for ground, roads, water, parks and trees. */
+/** Plain vertex-coloured Lambert surface for ground, roads and parks. */
 export function flatMaterial(opts: { transparent?: boolean; opacity?: number } = {}): THREE.MeshLambertMaterial {
   return new THREE.MeshLambertMaterial({
     vertexColors: true,
     transparent: opts.transparent ?? false,
     opacity: opts.opacity ?? 1,
   })
+}
+
+export interface WaterMaterial {
+  material: THREE.MeshLambertMaterial
+  setSky(sky: THREE.Color, night: number, time: number): void
+}
+
+/** Lambert water with a fresnel sky reflection and slow ripples, for lakes and rivers. */
+export function makeWaterMaterial(): WaterMaterial {
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.96 })
+  const uniforms = {
+    uSky: { value: new THREE.Color('#c3d9e8') },
+    uNight: { value: 0 },
+    uTime: { value: 0 },
+  }
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uSky = uniforms.uSky
+    shader.uniforms.uNight = uniforms.uNight
+    shader.uniforms.uTime = uniforms.uTime
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWaterPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterPos = (modelMatrix * vec4(transformed, 1.0)).xyz;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSky;\nuniform float uNight;\nuniform float uTime;\nvarying vec3 vWaterPos;')
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+vec3 up = vec3(0.0, 1.0, 0.0);
+vec3 viewDir = normalize(cameraPosition - vWaterPos);
+float ripple = sin(vWaterPos.x * 0.21 + uTime * 0.9) * sin(vWaterPos.z * 0.27 - uTime * 0.7) * 0.5 + 0.5;
+float ripple2 = sin(vWaterPos.x * 0.47 - uTime * 1.3) * sin(vWaterPos.z * 0.39 + uTime * 0.8) * 0.5 + 0.5;
+float fres = pow(1.0 - max(dot(viewDir, up), 0.0), 3.0);
+vec3 skyCol = uSky * (0.85 + 0.45 * fres);
+skyCol *= 1.0 - uNight * 0.72;
+float reflect = (0.35 + 0.55 * fres) * (0.85 + 0.3 * ripple + 0.15 * ripple2);
+diffuseColor.rgb = mix(diffuseColor.rgb, skyCol, clamp(reflect, 0.0, 0.9));
+`)
+  }
+  return {
+    material,
+    setSky(sky: THREE.Color, night: number, time: number): void {
+      uniforms.uSky.value.copy(sky)
+      uniforms.uNight.value = night
+      uniforms.uTime.value = time
+    },
+  }
 }

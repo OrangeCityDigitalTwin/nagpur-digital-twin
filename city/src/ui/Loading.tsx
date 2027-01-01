@@ -7,6 +7,7 @@ export function Loading({ progress }: { progress: number | null }) {
       <div className="bar" aria-hidden="true">
         <div className={progress === null ? 'indet' : ''} style={progress === null ? undefined : { width: `${Math.round(progress * 100)}%` }} />
       </div>
+      <div className="ui-muted">The first visit downloads the city once; later visits open faster.</div>
       <div className="ui-muted">Simulation. Not an official service of Maha Metro or the city.</div>
     </div>
   )

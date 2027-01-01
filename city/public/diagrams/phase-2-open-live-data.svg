@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" role="img" aria-label="Block diagram of phase two, planned: open map, transit and weather feeds feed a refresh station that updates the live city">
+<title>Block diagram of phase two, planned: open map, transit and weather feeds feed a refresh station that updates the live city</title>
+<rect width="1280" height="720" fill="#fdf8f2"/>
+<defs><marker id="arrowc2410c" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1 1 L11 6 L1 11 z" fill="#c2410c"/></marker>
+<marker id="arrow0e7490" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1 1 L11 6 L1 11 z" fill="#0e7490"/></marker>
+<marker id="arrow15803d" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1 1 L11 6 L1 11 z" fill="#15803d"/></marker>
+<marker id="arrow7e22ce" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1 1 L11 6 L1 11 z" fill="#7e22ce"/></marker>
+<marker id="arrow64748b" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1 1 L11 6 L1 11 z" fill="#64748b"/></marker></defs>
+<rect x="16" y="16" width="1248" height="688" rx="24" fill="none" stroke="#3b2f2a" stroke-opacity="0.12" stroke-width="2"/>
+<text x="40" y="56" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="26" font-weight="700" fill="#3b2f2a">Phase 2 · open live data</text>
+<rect x="950" y="30" width="290" height="36" rx="18" fill="#0e7490" opacity="0.15"/><text x="1095" y="54" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="17" font-weight="600" fill="#0e7490">Planned, not built</text>
+<rect x="90" y="120" width="320" height="96" rx="14" fill="#dcfce7" stroke="#15803d" stroke-width="2.5"/>
+<g transform="translate(104 154) scale(1.15)" fill="none" stroke="#15803d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M3 12h18 M12 3c2.5 2.4 3.8 5.4 3.8 9s-1.3 6.6-3.8 9 M12 3c-2.5 2.4-3.8 5.4-3.8 9s1.3 6.6 3.8 9"/></g>
+<text x="145" y="152" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="19" font-weight="700" fill="#3b2f2a">Open map feeds</text>
+<text x="145" y="180" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" fill="#6b5d55">changes in the open map, daily</text>
+<path d="M 250.0 224 L 580.0 362" fill="none" stroke="#0e7490" stroke-width="7" stroke-linecap="round" stroke-dasharray="14 10" marker-end="url(#arrow0e7490)"/>
+<circle r="5" fill="#fff" stroke="#0e7490" stroke-width="2"><animateMotion dur="2.7s" begin="0.0s" repeatCount="indefinite" path="M 250.0 224 L 580.0 362"/></circle>
+<circle r="5" fill="#fff" stroke="#0e7490" stroke-width="2"><animateMotion dur="2.7s" begin="0.9s" repeatCount="indefinite" path="M 250.0 224 L 580.0 362"/></circle>
+<circle r="5" fill="#fff" stroke="#0e7490" stroke-width="2"><animateMotion dur="2.7s" begin="1.8s" repeatCount="indefinite" path="M 250.0 224 L 580.0 362"/></circle>
+<circle cx="415.0" cy="293.0" r="15" fill="#fff" stroke="#0e7490" stroke-width="3"/><text x="415.0" y="299.0" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" font-weight="700" fill="#0e7490">1</text>
+<rect x="480" y="120" width="320" height="96" rx="14" fill="#cffafe" stroke="#0e7490" stroke-width="2.5"/>
+<g transform="translate(494 154) scale(1.15)" fill="none" stroke="#0e7490" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M4 9h16 M8 12h.01 M16 12h.01 M7 19l-2 3 M17 19l2 3 M9 19h6"/></g>
+<text x="535" y="152" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="19" font-weight="700" fill="#3b2f2a">Open transit data</text>
+<text x="535" y="180" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" fill="#6b5d55">timetables and positions</text>
+<path d="M 640.0 224 L 640.0 362" fill="none" stroke="#0e7490" stroke-width="7" stroke-linecap="round" stroke-dasharray="14 10" marker-end="url(#arrow0e7490)"/>
+<circle r="5" fill="#fff" stroke="#0e7490" stroke-width="2"><animateMotion dur="2.7s" begin="0.0s" repeatCount="indefinite" path="M 640.0 224 L 640.0 362"/></circle>
+<circle r="5" fill="#fff" stroke="#0e7490" stroke-width="2"><animateMotion dur="2.7s" begin="0.9s" repeatCount="indefinite" path="M 640.0 224 L 640.0 362"/></circle>
+<circle r="5" fill="#fff" stroke="#0e7490" stroke-width="2"><animateMotion dur="2.7s" begin="1.8s" repeatCount="indefinite" path="M 640.0 224 L 640.0 362"/></circle>
+<circle cx="640.0" cy="293.0" r="15" fill="#fff" stroke="#0e7490" stroke-width="3"/><text x="640.0" y="299.0" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" font-weight="700" fill="#0e7490">2</text>
+<rect x="870" y="120" width="320" height="96" rx="14" fill="#ffedd5" stroke="#c2410c" stroke-width="2.5"/>
+<g transform="translate(884 154) scale(1.15)" fill="none" stroke="#c2410c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 1.5v2.5 M12 20v2.5 M1.5 12h2.5 M20 12h2.5 M4.2 4.2l1.8 1.8 M18 18l1.8 1.8 M19.8 4.2L18 6 M6 18l-1.8 1.8"/></g>
+<text x="925" y="152" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="19" font-weight="700" fill="#3b2f2a">Weather feed</text>
+<text x="925" y="180" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" fill="#6b5d55">the sky above the city</text>
+<path d="M 1030.0 224 L 700.0 362" fill="none" stroke="#0e7490" stroke-width="7" stroke-linecap="round" stroke-dasharray="14 10" marker-end="url(#arrow0e7490)"/>
+<circle r="5" fill="#fff" stroke="#0e7490" stroke-width="2"><animateMotion dur="2.7s" begin="0.0s" repeatCount="indefinite" path="M 1030.0 224 L 700.0 362"/></circle>
+<circle r="5" fill="#fff" stroke="#0e7490" stroke-width="2"><animateMotion dur="2.7s" begin="0.9s" repeatCount="indefinite" path="M 1030.0 224 L 700.0 362"/></circle>
+<circle r="5" fill="#fff" stroke="#0e7490" stroke-width="2"><animateMotion dur="2.7s" begin="1.8s" repeatCount="indefinite" path="M 1030.0 224 L 700.0 362"/></circle>
+<circle cx="865.0" cy="293.0" r="15" fill="#fff" stroke="#0e7490" stroke-width="3"/><text x="865.0" y="299.0" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" font-weight="700" fill="#0e7490">3</text>
+<rect x="480" y="370" width="320" height="96" rx="14" fill="#f3e8ff" stroke="#7e22ce" stroke-width="2.5"/>
+<g transform="translate(494 404) scale(1.15)" fill="none" stroke="#7e22ce" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M19.1 4.9L17 7 M7 17l-2.1 2.1"/></g>
+<text x="535" y="402" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="19" font-weight="700" fill="#3b2f2a">Refresh station</text>
+<text x="535" y="430" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" fill="#6b5d55">reads the feeds on a schedule</text>
+<rect x="480" y="580" width="320" height="96" rx="14" fill="#e2e8f0" stroke="#475569" stroke-width="2.5"/>
+<g transform="translate(494 614) scale(1.15)" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z M9 4v14 M15 6v14"/></g>
+<text x="535" y="612" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="19" font-weight="700" fill="#3b2f2a">Live city update</text>
+<text x="535" y="640" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" fill="#6b5d55">the twin follows the real city</text>
+<path d="M 640.0 474 L 640.0 572" fill="none" stroke="#0e7490" stroke-width="7" stroke-linecap="round" stroke-dasharray="14 10" marker-end="url(#arrow0e7490)"/>
+<circle r="5" fill="#fff" stroke="#0e7490" stroke-width="2"><animateMotion dur="2.7s" begin="0.0s" repeatCount="indefinite" path="M 640.0 474 L 640.0 572"/></circle>
+<circle r="5" fill="#fff" stroke="#0e7490" stroke-width="2"><animateMotion dur="2.7s" begin="0.9s" repeatCount="indefinite" path="M 640.0 474 L 640.0 572"/></circle>
+<circle r="5" fill="#fff" stroke="#0e7490" stroke-width="2"><animateMotion dur="2.7s" begin="1.8s" repeatCount="indefinite" path="M 640.0 474 L 640.0 572"/></circle>
+<circle cx="668.0" cy="523.0" r="15" fill="#fff" stroke="#0e7490" stroke-width="3"/><text x="668.0" y="529.0" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="16" font-weight="700" fill="#0e7490">4</text>
+<text x="40" y="680" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" font-size="17" fill="#6b5d55">The city would follow open feeds instead of waiting for a new tile build.</text>
+</svg>

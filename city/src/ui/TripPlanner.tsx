@@ -1,10 +1,18 @@
-/** Trip planner: from/to (station, place or a picked point), leave now or at a time, up to three results. */
+/** Trip planner: "Where to?" with ready examples, from/to (station, place or a picked point), up to three results. */
 import { useMemo, useState } from 'react'
+import { MapPin } from 'lucide-react'
 import type { Spot, StationInfo, Trip } from '../contract'
 import type { RawPlace } from './stand-in/data'
 import { timeHM, minutesBetween, money } from './lib/format'
 
 export const LINE_COLORS: Record<string, string> = { orange: '#f97316', aqua: '#06b6d4' }
+
+/** Ready examples: one click plans the trip. */
+export const EXAMPLES: { label: string; from: string | Spot; to: string | Spot }[] = [
+  { label: 'Sitabuldi → Airport', from: 'Sitabuldi', to: 'Airport' },
+  { label: 'Zero Mile → Deekshabhoomi', from: { x: -169, z: -886 }, to: { x: -1597, z: 1504 } },
+  { label: 'Lokmanya Nagar → Automotive Square', from: 'Lokmanya Nagar', to: 'Automotive Square' },
+]
 
 interface Props {
   stations: StationInfo[]
@@ -48,6 +56,12 @@ function suggestionList(stations: StationInfo[], places: RawPlace[], q: string):
 export function TripPlanner(p: Props) {
   const [useTime, setUseTime] = useState(false)
   const [atTime, setAtTime] = useState('')
+
+  /** The simulated clock as hh:mm in India time, so "Leave at" starts at now. */
+  function simHM(): string {
+    const d = new Date(p.simNow + 5.5 * 3600_000)
+    return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
+  }
   const fromSug = useMemo(() => suggestionList(p.stations, p.places, p.from), [p.stations, p.places, p.from])
   const toSug = useMemo(() => suggestionList(p.stations, p.places, p.to), [p.stations, p.places, p.to])
 
@@ -65,6 +79,18 @@ export function TripPlanner(p: Props) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div>
+        <strong style={{ fontSize: 16 }}>Where to?</strong>
+        <div className="ui-muted" style={{ marginTop: 2 }}>Pick a place below or type one. One click runs the trip.</div>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        {EXAMPLES.map((ex) => (
+          <button key={ex.label} type="button" className="ui-row" style={{ fontSize: 13.5 }} onClick={() => p.onPlan(ex.from, ex.to, p.simNow)}>
+            <MapPin size={15} aria-hidden="true" style={{ flex: 'none' }} />
+            {ex.label}
+          </button>
+        ))}
+      </div>
       <Field
         label="From"
         value={p.from}
@@ -84,17 +110,28 @@ export function TripPlanner(p: Props) {
         onPick={() => p.onPickTarget(p.pickTarget === 'to' ? null : 'to')}
       />
       <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5 }}>
-        <input type="checkbox" checked={useTime} onChange={(e) => setUseTime(e.target.checked)} />
-        Leave at
         <input
-          type="time"
-          className="ui-input"
-          style={{ width: 130, minHeight: 34, padding: '4px 8px' }}
-          value={atTime}
-          disabled={!useTime}
-          aria-label="Departure time"
-          onChange={(e) => setAtTime(e.target.value)}
+          type="checkbox"
+          checked={useTime}
+          onChange={(e) => {
+            setUseTime(e.target.checked)
+            if (e.target.checked && !atTime) setAtTime(simHM())
+          }}
         />
+        Leave at
+        {useTime ? (
+          <input
+            type="time"
+            step={60}
+            className="ui-input"
+            style={{ width: 130, minHeight: 34, padding: '4px 8px' }}
+            value={atTime}
+            aria-label="Departure time"
+            onChange={(e) => setAtTime(e.target.value)}
+          />
+        ) : (
+          <span className="ui-muted">now</span>
+        )}
       </label>
       <button type="button" className="ui-primary" onClick={() => planWith(p.from, p.to)}>Find trips</button>
 
@@ -161,7 +198,7 @@ function Field({ label, value, pick, suggestions, pickTarget, onValue, onPick }:
         <input
           className="ui-input"
           style={{ flex: 1 }}
-          placeholder={label === 'From' ? 'Station, place or street' : 'Station, place or street'}
+          placeholder="Station, place or street"
           aria-label={label}
           value={value}
           onChange={(e) => onValue(e.target.value)}
@@ -175,10 +212,10 @@ function Field({ label, value, pick, suggestions, pickTarget, onValue, onPick }:
           aria-pressed={pickTarget}
           aria-label={`Pick the ${label.toLowerCase()} point on the map`}
           title="Pick a point in the city"
-          style={{ padding: '6px 10px', fontSize: 12.5 }}
+          style={{ padding: '6px 10px' }}
           onClick={onPick}
         >
-          📍
+          <MapPin size={15} aria-hidden="true" />
         </button>
       </div>
       {pick && (

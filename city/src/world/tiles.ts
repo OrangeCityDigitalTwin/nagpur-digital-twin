@@ -2,19 +2,23 @@
 import * as THREE from 'three'
 import type { Spot } from '../contract'
 import { flatMaterial, makeBuildingMaterial } from './materials'
+import { makeTreeMeshes } from './trees'
 import type { BuildingMeta, RoadMeta } from './builders'
 import type { TileResult, WorkerOut } from './workerTypes'
 
 export interface TileEntry {
-  key: string; col: number; row: number
+  key: string; col: number; row: number; detail: 'near' | 'far'
   group: THREE.Group
-  buildings: THREE.Mesh; roads: THREE.Mesh; trees: THREE.Mesh
+  buildings: THREE.Mesh; roads: THREE.Mesh; trees: THREE.Group
+  treeTrunk: THREE.InstancedMesh; treeCanopy: THREE.InstancedMesh
   buildingMetas: BuildingMeta[]
   roadMetas: RoadMeta[]
   buildingTriIds: Uint32Array
   roadTriIds: Uint32Array
   buildingCount: number
 }
+
+interface QueueItem { col: number; row: number; dist: number; detail: 'near' | 'far' }
 
 function geometryOf(pack: { position: Float32Array; normal: Float32Array; color: Float32Array; win?: Float32Array; seed?: Float32Array; wall?: Float32Array; triIndex?: Uint32Array; ids?: Uint32Array }): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry()
@@ -34,17 +38,17 @@ function geometryOf(pack: { position: Float32Array; normal: Float32Array; color:
 export class TileManager {
   private worker: Worker
   private entries = new Map<string, TileEntry>()
-  private queue: { col: number; row: number; dist: number }[] = []
+  private queue: QueueItem[] = []
   private inFlight = 0
   private pending = new Set<string>()
   private missing = new Set<string>()
   private started = false
   private buildingMat: ReturnType<typeof makeBuildingMaterial>
   private roadMat: THREE.MeshLambertMaterial
-  private treeMat: THREE.MeshLambertMaterial
   private baseUrl: string
   radius = 3200
-  onTile: ((entry: TileEntry) => void) | null = null
+  nearRadius = 1500
+  onTile: ((entry: TileEntry, isReplace: boolean) => void) | null = null
   onLost: (() => void) | null = null
   buildingCount = 0
 
@@ -52,7 +56,6 @@ export class TileManager {
     this.baseUrl = baseUrl
     this.buildingMat = makeBuildingMaterial()
     this.roadMat = flatMaterial()
-    this.treeMat = flatMaterial()
     this.worker = new Worker(new URL('./tileWorker.ts', import.meta.url), { type: 'module' })
     this.worker.onmessage = (event: MessageEvent<WorkerOut>) => {
       const msg = event.data
@@ -87,17 +90,28 @@ export class TileManager {
     const colC = Math.floor(center.x / 1000)
     const rowC = Math.floor(center.z / 1000)
     const span = Math.ceil(this.radius / 1000)
-    const wanted: { col: number; row: number; dist: number }[] = []
+    const wanted: QueueItem[] = []
     for (let col = colC - span; col <= colC + span; col++) {
       for (let row = rowC - span; row <= rowC + span; row++) {
         const key = this.key(col, row)
-        if (this.entries.has(key) || this.pending.has(key) || this.missing.has(key) || this.queue.some((q) => q.col === col && q.row === row)) continue
         const dist = Math.hypot((col - colC) * 1000, (row - rowC) * 1000)
-        if (dist <= this.radius + 500) wanted.push({ col, row, dist })
+        const detail: 'near' | 'far' = dist <= this.nearRadius ? 'near' : 'far'
+        const existing = this.entries.get(key)
+        if (existing) {
+          // Camera approached a far tile: rebuild it with full detail.
+          if (existing.detail === 'far' && detail === 'near' && !this.pending.has(key) && !this.queue.some((q) => q.col === col && q.row === row)) {
+            this.queue.push({ col, row, dist, detail })
+          }
+          continue
+        }
+        if (this.pending.has(key) || this.missing.has(key)) continue
+        const queued = this.queue.find((q) => q.col === col && q.row === row)
+        if (queued) { queued.detail = detail; continue }
+        if (dist <= this.radius + 500) wanted.push({ col, row, dist, detail })
       }
     }
-    wanted.sort((a, b) => a.dist - b.dist)
     for (const w of wanted) this.queue.push(w)
+    this.queue.sort((a, b) => a.dist - b.dist)
     this.pump()
     for (const entry of [...this.entries.values()]) {
       const dx = (entry.col - colC) * 1000, dz = (entry.row - rowC) * 1000
@@ -110,7 +124,8 @@ export class TileManager {
       const job = this.queue.shift()
       if (!job) break
       this.inFlight++
-      this.worker.postMessage({ type: 'tile', col: job.col, row: job.row })
+      this.pending.add(this.key(job.col, job.row))
+      this.worker.postMessage({ type: 'tile', col: job.col, row: job.row, detail: job.detail })
     }
   }
 
@@ -118,18 +133,19 @@ export class TileManager {
     this.inFlight = Math.max(0, this.inFlight - 1)
     const key = this.key(result.col, result.row)
     this.pending.delete(key)
-    if (this.entries.has(key)) { this.pump(); return }
+    const existing = this.entries.get(key)
+    if (existing) { this.upgrade(existing, result); this.pump(); return }
     const group = new THREE.Group()
     const buildings = new THREE.Mesh(geometryOf(result.building), this.buildingMat.material)
     buildings.castShadow = true
     buildings.receiveShadow = true
     const roads = new THREE.Mesh(geometryOf(result.roads), this.roadMat)
     roads.receiveShadow = true
-    const trees = new THREE.Mesh(geometryOf(result.trees), this.treeMat)
-    trees.castShadow = true
-    group.add(buildings, roads, trees)
+    const treeMeshes = makeTreeMeshes(result.trees)
+    group.add(buildings, roads, treeMeshes.group)
     const entry: TileEntry = {
-      key, col: result.col, row: result.row, group, buildings, roads, trees,
+      key, col: result.col, row: result.row, detail: result.detail,
+      group, buildings, roads, trees: treeMeshes.group, treeTrunk: treeMeshes.trunk, treeCanopy: treeMeshes.canopy,
       buildingMetas: result.building.buildings,
       roadMetas: result.roads.metas,
       buildingTriIds: result.building.ids,
@@ -140,8 +156,38 @@ export class TileManager {
     roads.userData.tile = entry
     this.entries.set(key, entry)
     this.buildingCount += entry.buildingCount
-    this.onTile?.(entry)
+    this.onTile?.(entry, false)
     this.pump()
+  }
+
+  /** Swaps a far tile's geometry for the near one when the camera approaches. */
+  private upgrade(entry: TileEntry, result: TileResult): void {
+    entry.group.remove(entry.buildings, entry.roads, entry.trees)
+    entry.buildings.geometry.dispose()
+    entry.roads.geometry.dispose()
+    this.buildingCount -= entry.buildingCount
+    const buildings = new THREE.Mesh(geometryOf(result.building), this.buildingMat.material)
+    buildings.castShadow = true
+    buildings.receiveShadow = true
+    const roads = new THREE.Mesh(geometryOf(result.roads), this.roadMat)
+    roads.receiveShadow = true
+    const treeMeshes = makeTreeMeshes(result.trees)
+    entry.group.add(buildings, roads, treeMeshes.group)
+    entry.buildings = buildings
+    entry.roads = roads
+    entry.trees = treeMeshes.group
+    entry.treeTrunk = treeMeshes.trunk
+    entry.treeCanopy = treeMeshes.canopy
+    entry.detail = result.detail
+    entry.buildingMetas = result.building.buildings
+    entry.roadMetas = result.roads.metas
+    entry.buildingTriIds = result.building.ids
+    entry.roadTriIds = result.roads.ids
+    entry.buildingCount = result.building.buildings.length
+    this.buildingCount += entry.buildingCount
+    buildings.userData.tile = entry
+    roads.userData.tile = entry
+    this.onTile?.(entry, true)
   }
 
   private remove(key: string): void {
@@ -150,7 +196,8 @@ export class TileManager {
     this.entries.delete(key)
     this.buildingCount -= entry.buildingCount
     entry.group.removeFromParent()
-    for (const mesh of [entry.buildings, entry.roads, entry.trees]) mesh.geometry.dispose()
+    entry.buildings.geometry.dispose()
+    entry.roads.geometry.dispose()
   }
 
   entriesList(): TileEntry[] { return [...this.entries.values()] }
@@ -160,6 +207,5 @@ export class TileManager {
     this.worker.terminate()
     this.buildingMat.material.dispose()
     this.roadMat.dispose()
-    this.treeMat.dispose()
   }
 }
