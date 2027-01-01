@@ -12,3 +12,4 @@ city/dist
 __pycache__/
 *.pyc
 /*shot*.mjs
+scratch/

@@ -123,9 +123,10 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     timeChosen = true
   }
   if (!timeChosen) {
-    // 08:30 in Nagpur: warm low light, but bright enough to show the colours of the city.
+    // 08:28:40 in Nagpur: bright morning light, and by the open timetable an Aqua Line train
+    // reaches Sitabuldi at 08:29, in the middle of the opening view.
     const now0 = new Date()
-    simOffset = Date.UTC(now0.getUTCFullYear(), now0.getUTCMonth(), now0.getUTCDate()) + 3 * 3600000 - Date.now()
+    simOffset = Date.UTC(now0.getUTCFullYear(), now0.getUTCMonth(), now0.getUTCDate()) + 3 * 3600000 - 80000 - Date.now()
   }
   const clock: World['clock'] = {
     now: () => Date.now() + simOffset,
