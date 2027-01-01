@@ -4,6 +4,7 @@ import type { CityData } from './stand-in/data'
 import type { Transit } from '../contract'
 import type { RefDoc } from './lib/references'
 import { SourceMark } from './SourceMark'
+import { feedDateLabel } from '../transit/gtfs'
 
 const DIAGRAMS: { file: string; title: string; planned: boolean }[] = [
   { file: 'phase-1-files-only.svg', title: 'Phase 1 · files only', planned: false },
@@ -109,19 +110,20 @@ export function LearnTab({ data, transit, refs }: Props) {
           <div>
             <strong>Real</strong>
             <ul style={{ margin: '4px 0 0', paddingLeft: 16 }}>
-              <li>Building outlines and streets from OpenStreetMap</li>
-              <li>Metro line and station names from open data</li>
+              <li>Building outlines and street, water, park shapes from OpenStreetMap</li>
+              <li>Metro line and station names and positions from open data</li>
               <li>Names and places of landmarks and districts</li>
+              <li>Departure times and fares from the open GTFS feed of {feedDateLabel()}</li>
             </ul>
           </div>
           <div>
             <strong>Simulated</strong>
             <ul style={{ margin: '4px 0 0', paddingLeft: 16 }}>
-              <li>Trains and the timetable</li>
+              <li>Train positions: calculated from the timetable above, minute by minute</li>
+              <li>Crowds and passenger loads</li>
               <li>Traffic and people</li>
               <li>Building heights where the data does not say</li>
-              <li>Weather and the light of the day</li>
-              <li>Tickets, in play money</li>
+              <li>Weather, the light of the day and tickets in play money</li>
             </ul>
           </div>
         </div>

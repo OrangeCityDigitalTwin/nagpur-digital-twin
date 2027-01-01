@@ -69,6 +69,8 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   sun.shadow.camera.top = 260
   sun.shadow.camera.bottom = -260
   sun.shadow.bias = -0.0006
+  // Softer shadow edges (radius applies with PCFShadowMap): morning light reads gentle.
+  sun.shadow.radius = 3.5
   scene.add(sun, sun.target)
   const hemi = new THREE.HemisphereLight('#b9d2e6', '#8d927c', 0.75)
   const ambient = new THREE.AmbientLight('#f2e9d8', 0.32)
@@ -104,7 +106,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
 
   const tiles = new TileManager(new URL('data/', document.baseURI).href, [], [], [])
 
-  const rig = new CameraRig(camera, canvas)
+  const rig = new CameraRig(camera, canvas, scene)
   scene.add(camera)
 
   // Clock: simulated time offset from real time. ?t=18.5 sets the starting hour of the day.
@@ -291,6 +293,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     lamps = new Lamps((baseData?.major ?? []).map((rec) => ({ cls: rec[0], width: rec[1] / 10, pts: decodeRoad(rec).pts })))
     scene.add(lamps.group)
     ;(window as unknown as Record<string, unknown>).__city = {
+      scene, camera,
       stats: () => ({ fps: quality.fpsNow, triangles: renderer.info.render.triangles, calls: renderer.info.render.calls, buildings: tiles.buildingCount, tiles: tiles.entriesList().length }),
       breakdown: () => {
         const out: Record<string, { tris: number; calls: number }> = {}
@@ -563,6 +566,8 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       ambient.intensity = palette.ambient
       sun.color.copy(palette.sun)
       sun.intensity = palette.sunIntensity
+      // Exposure lifts with golden hour so dawn and dusk stay bright and warm.
+      renderer.toneMappingExposure = 1.12 + palette.golden * 0.2
       const fog = scene.fog as THREE.Fog
       fog.color.copy(palette.fog)
       fog.far = weather.haze > 0 ? 2200 : 7000

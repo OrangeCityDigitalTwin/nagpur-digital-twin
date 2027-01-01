@@ -37,7 +37,7 @@
   --g-night: linear-gradient(135deg, #7a2e0b, #2a1208);
   --shadow-panel: 0 12px 32px rgba(36, 26, 18, 0.16), 0 2px 8px rgba(36, 26, 18, 0.1);
   --radius-panel: 18px;
-  --sheet-peek: 104px;
+  --sheet-peek: 115px;
 }
 
 /* Dark mode: the night end of the same family, light ink on it. */
@@ -78,6 +78,10 @@
   --g-peel: linear-gradient(180deg, #33160b, #2a1208);
   --shadow-panel: 0 12px 32px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.4);
 }
+
+/* Links take the colour of the prices: deep orange by day, light orange at night,
+   so every link stays readable on its own theme (4.5:1 or better). */
+a { color: var(--c-accent-text); }
 
 html, body { height: 100%; margin: 0; }
 body {
@@ -165,6 +169,10 @@ body {
   transition: background-color 120ms ease, color 120ms ease;
 }
 .ui-btn:hover { background: var(--c-surface-2); color: var(--c-ink); }
+/* actions inside cards ("See the trip", "Get a ticket", the ticket buttons): a visible target,
+   not bare text — plain .ui-btn is transparent and reads as a sentence on a card */
+.ui-btn-outline { border-color: var(--c-border-strong); background: var(--c-surface); color: var(--c-ink); }
+.ui-btn-outline:hover { background: var(--c-surface-2); }
 .ui-btn[aria-pressed="true"], .ui-btn.active {
   background: var(--c-accent-soft);
   color: var(--c-accent-text);
@@ -247,6 +255,16 @@ input[type="checkbox"] { accent-color: var(--c-accent); }
   cursor: pointer;
   padding: 2px 0;
 }
+/* Outside the timetable's hours: one line in the time card that says when the first train runs. */
+.ui-service {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--c-ink-soft);
+}
+.ui-service .ui-btn { min-height: 44px; }
 .ui-explore { min-height: 46px; }
 .ui-pop {
   top: 70px;
@@ -299,38 +317,46 @@ input[type="checkbox"] { accent-color: var(--c-accent); }
   .ui-panel.expanded { transform: translateY(0); }
   .ui-rail { display: none; }
   .ui-toprow { top: 8px; right: 8px; left: 8px; justify-content: space-between; flex-wrap: wrap; }
+  /* the streaming pill sits below the Explore and time card row, never on top of it */
+  .ui-loadline { padding-top: 58px; }
   .ui-timecard { width: auto; min-width: 132px; }
   .ui-timecard.open { width: auto; min-width: 260px; max-width: calc(100vw - 16px); }
   .ui-pop { top: 62px; left: 8px; right: auto; }
   .ui-info-card { right: 8px; left: 8px; width: auto; bottom: calc(var(--sheet-peek) + 8px); }
   .ui-credit { display: none; }
-  .ui-credit-mini { display: block; text-align: center; font-size: 10.5px; color: var(--c-ink-faint); padding: 0 8px 3px; }
-  .ui-credit-mini a { color: var(--c-ink-soft); }
+  /* the credit row is content, but its link is a tap target like any other: 44px tall */
+  .ui-credit-mini { display: flex; align-items: center; justify-content: center; gap: 4px; text-align: center; font-size: 10.5px; color: var(--c-ink-faint); padding: 0 8px; min-height: 44px; }
+  .ui-credit-mini a { color: var(--c-accent-text); display: inline-flex; align-items: center; min-height: 44px; }
+  /* every tap target on a phone is at least 44px tall: buttons, list rows, the fold
+     button, the skip link and checkbox rows */
+  .ui-btn, .ui-primary, .ui-skip, .ui-fold, .ui-row { min-height: 44px; }
+  .ui-scroll label { min-height: 44px; display: flex; align-items: center; }
+  .ui-scroll label input[type="checkbox"] { width: 20px; height: 20px; }
+  .ui-scroll a { display: inline-block; min-height: 44px; vertical-align: middle; }
 }
 
-/* On phones the folded sheet hides the fares; one thin line above it keeps them in reach. */
-.ui-farepeek { display: none; }
-@media (max-width: 767px) {
-  .ui-farepeek {
-    position: fixed;
-    left: 8px;
-    right: 8px;
-    bottom: calc(var(--sheet-peek) + 6px);
-    z-index: 24;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 8px 12px;
-    border-radius: 12px;
-    border: 1px solid var(--c-accent-line);
-    background: var(--g-peel);
-    color: var(--c-ink);
-    font-size: 12.5px;
-    box-shadow: 0 4px 14px rgba(36, 26, 18, 0.12);
-  }
-  .ui-farepeek strong { font-variant-numeric: tabular-nums; color: var(--c-accent-text); }
+/* On phones the folded sheet is one clear row: the fare line itself is the button that
+   opens the sheet, with the price and a visible ticket button beside it. */
+.ui-sheethead { display: flex; gap: 8px; padding: 0 8px; touch-action: none; }
+.ui-farebar-route {
+  flex: 1;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--c-accent-line);
+  background: var(--g-peel);
+  color: var(--c-ink);
+  font: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+  text-align: left;
 }
+.ui-farebar-route > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-farebar-route > strong { margin-left: auto; color: var(--c-accent-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ui-farebar-buy { min-height: 48px; min-width: 104px; }
 
 /* ---------- loading ---------- */
 
@@ -475,6 +501,7 @@ input[type="checkbox"] { accent-color: var(--c-accent); }
   align-items: center;
   gap: 8px;
   width: 100%;
+  min-height: 44px;
   text-align: left;
   border-radius: 10px;
   padding: 8px 10px;

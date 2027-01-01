@@ -1,6 +1,6 @@
 /** Floating controls: a folded time card, one Explore button with a popover, a slim right rail. */
 import { useEffect, useRef, useState } from 'react'
-import { Clock, Compass, Crosshair, Info, Locate, Maximize, Minus, Plus, Share2, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Compass, Crosshair, Info, Locate, Maximize, Minus, Moon, Plus, Share2, Sun, Sunset, X } from 'lucide-react'
 import type { Layer, ViewMode, Weather } from '../contract'
 import { timeHM } from './lib/format'
 
@@ -26,8 +26,20 @@ const MODES: { id: ViewMode; label: string }[] = [
 
 const CARDINALS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
 
+/** Minutes since Nagpur midnight -> "6:00", the way the timetable writes it. */
+function hm(min: number): string {
+  return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`
+}
+
 function cardinal(deg: number): string {
   return CARDINALS[Math.round(deg / 45) % 8]
+}
+
+/** The folded time card wears the phase of the simulated day, so it reads as a live control. */
+function PhaseIcon({ min, size }: { min: number; size: number }) {
+  if (min >= 330 && min < 1050) return <Sun size={size} aria-hidden="true" />
+  if (min >= 1050 && min < 1200) return <Sunset size={size} aria-hidden="true" />
+  return <Moon size={size} aria-hidden="true" />
 }
 
 interface Props {
@@ -39,6 +51,7 @@ interface Props {
   weather: Weather
   layers: Record<Layer, boolean>
   trainsRunning: number
+  service: { firstMin: number; lastMin: number } | null
   rideNext: string
   shareUrl: string
   isPhone: boolean
@@ -131,11 +144,18 @@ export function TopBar(p: Props) {
       </button>
       {/* time card, top right: one line until it is clicked */}
       <div className={`ui-card ui-float ui-timecard${timeOpen ? ' open' : ''}`}>
-        <button type="button" className="ui-fold" aria-expanded={timeOpen} aria-label={timeOpen ? 'Fold the time card' : 'Open the time card'} onClick={() => setTimeOpen(!timeOpen)}>
-          <Clock size={15} aria-hidden="true" />
+        <button type="button" className="ui-fold" aria-expanded={timeOpen} aria-label={timeOpen ? 'Fold the time card' : 'Open the time card'} title="Time of day, speed and number of trains" onClick={() => setTimeOpen(!timeOpen)}>
+          <PhaseIcon min={minutes} size={15} />
           <strong className="ui-time">{timeHM(p.simNow)}</strong>
           <span className="ui-muted">{p.trainsRunning} train{p.trainsRunning === 1 ? '' : 's'} · Nagpur</span>
+          {timeOpen ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
         </button>
+        {p.service && (minutes < p.service.firstMin || minutes > p.service.lastMin) && (
+          <div className="ui-service">
+            <span>First train at {hm(p.service.firstMin)}</span>
+            <button type="button" className="ui-btn" onClick={() => p.onTime(9 * 60)}>Show the city at 9:00</button>
+          </div>
+        )}
         {timeOpen && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <input

@@ -17,7 +17,7 @@ export interface TreeInstances {
 
 export interface MeshPack {
   position: Float32Array; normal: Float32Array; color: Float32Array
-  win: Float32Array; seed: Float32Array; wall: Float32Array
+  win: Float32Array; seed: Float32Array; wall: Float32Array; kind: Float32Array
   triIndex: Uint32Array; ids: Uint32Array
 }
 export interface BuildingPack extends MeshPack { buildings: BuildingMeta[] }
@@ -33,8 +33,11 @@ const CIVIC_COLORS = ['#e6d6b8', '#d8c3a2', '#f0e7d4', '#cfc5ab', '#e3d2b4']
 const INDUSTRIAL_COLORS = ['#c0b4a2', '#b3a794', '#cdc2ad', '#b8ac96']
 const RELIGIOUS_COLORS = ['#f2ecdc', '#e8d6ba', '#f0e0c4', '#e6d0b2']
 /** Coloured roofs: terracotta tiles, rust, slate, ochre — not every roof the same grey. */
-const ROOF_COLORS = ['#a85a3a', '#96503c', '#6e7880', '#b98a4f', '#7a6a58', '#9c5a4a', '#5f6a72']
-const ROOF_GREYS = ['#8b8a84', '#9aa0a6', '#7d8288', '#93918b']
+const ROOF_COLORS = ['#b06a46', '#a05a44', '#7d8890', '#c49858', '#857462', '#a86654', '#6d7880']
+/** Flat roofs of big blocks: lighter, warmer greys so large slabs never read as empty concrete. */
+const ROOF_GREYS = ['#a5a096', '#b3aca2', '#98938a', '#aca49a', '#b8b0a4']
+// Warm grey for the mega slabs: a plain cool grey makes 100 m of roof read as one dead plate.
+const ROOF_WARM_GREYS = ['#b3a89a', '#a89e90', '#b5a793', '#9d9488', '#b0a494']
 /** Awning and shopfront colours at street level. */
 const SHOP_COLORS = ['#c2410c', '#0e7490', '#3f6212', '#a16207', '#9f1239', '#155e75', '#7c3aed']
 
@@ -80,6 +83,7 @@ export class GeoBuf {
   win!: Float32Array
   seed!: Float32Array
   wall!: Float32Array
+  kind!: Float32Array
   triIndex!: Uint32Array
   ids!: Uint32Array
   vCount = 0
@@ -95,6 +99,7 @@ export class GeoBuf {
     const win = new Float32Array(verts * 2)
     const seed = new Float32Array(verts)
     const wall = new Float32Array(verts)
+    const kind = new Float32Array(verts)
     const triIndex = new Uint32Array(tris * 3)
     const ids = new Uint32Array(tris)
     if (oldV > 0) {
@@ -104,13 +109,14 @@ export class GeoBuf {
       win.set(this.win.subarray(0, oldV * 2))
       seed.set(this.seed.subarray(0, oldV))
       wall.set(this.wall.subarray(0, oldV))
+      kind.set(this.kind.subarray(0, oldV))
     }
     if (oldT > 0) {
       triIndex.set(this.triIndex.subarray(0, oldT * 3))
       ids.set(this.ids.subarray(0, oldT))
     }
     this.position = position; this.normal = normal; this.color = color
-    this.win = win; this.seed = seed; this.wall = wall
+    this.win = win; this.seed = seed; this.wall = wall; this.kind = kind
     this.triIndex = triIndex; this.ids = ids
   }
 
@@ -118,7 +124,7 @@ export class GeoBuf {
     this.alloc(Math.max(verts * 2, this.position.length / 3 + 1024), Math.max(tris * 2, this.triIndex.length / 3 + 4096))
   }
 
-  addVertex(p: V3, n: V3, c: V3, w: V2, s: number, wall: number): number {
+  addVertex(p: V3, n: V3, c: V3, w: V2, s: number, wall: number, kind = 0): number {
     if (this.vCount * 3 + 3 > this.position.length) this.grow(this.vCount + 1, Math.max(this.tCount, 1))
     const i = this.vCount++
     this.position[i * 3] = p[0]; this.position[i * 3 + 1] = p[1]; this.position[i * 3 + 2] = p[2]
@@ -127,6 +133,7 @@ export class GeoBuf {
     this.win[i * 2] = w[0]; this.win[i * 2 + 1] = w[1]
     this.seed[i] = s
     this.wall[i] = wall
+    this.kind[i] = kind
     return i
   }
 
@@ -163,6 +170,7 @@ export class GeoBuf {
       win: this.win.subarray(0, this.vCount * 2),
       seed: this.seed.subarray(0, this.vCount),
       wall: this.wall.subarray(0, this.vCount),
+      kind: this.kind.subarray(0, this.vCount),
       triIndex: this.triIndex.subarray(0, this.tCount * 3),
       ids: this.ids.subarray(0, this.tCount),
     }
@@ -253,15 +261,44 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boole
   }
   const sign = area >= 0 ? 1 : -1
   const areaAbs = area >= 0 ? area : -area
+  // Kind 7: open covered areas in the map data (pavilions, carports, covered squares).
+  // Draw them as a light canopy on slim columns over warm paving — never as a closed box.
+  if (b.kind === 7) {
+    const canopyColor = shade(hexToRgb('#d5c9b0'), 0.94 + b.seed * 0.12)
+    const colColor = shade(hexToRgb('#a2957f'), 0.94 + b.seed * 0.12)
+    const pavingColor = shade(hexToRgb('#c8bfa8'), 0.95 + hash1(b.seed * 4.3) * 0.1)
+    const contour = pts.map((p) => new Vector2(p[0], p[1]))
+    const tris = ShapeUtils.triangulateShape(contour, [])
+    let tri = triBase
+    for (const t of tris) {
+      const a = pts[t[0]], b2 = pts[t[1]], c = pts[t[2]]
+      const ia = buf.addVertex([a[0], h, a[1]], [0, 1, 0], canopyColor, [0, 0], b.seed, 0)
+      const ib = buf.addVertex([b2[0], h, b2[1]], [0, 1, 0], canopyColor, [0, 0], b.seed, 0)
+      const ic = buf.addVertex([c[0], h, c[1]], [0, 1, 0], canopyColor, [0, 0], b.seed, 0)
+      buf.addTri(ia, ib, ic, [0, 1, 0], tri)
+      tri += 2
+    }
+    // Slim columns every other corner.
+    for (let i = 0; i < n; i += 2) {
+      const p = pts[i]
+      addCylinder(buf, p[0], p[1], 0.02, 0.3, Math.max(h - 0.1, 0.5), colColor, tri + i)
+    }
+    // Warm paving underneath.
+    const cv = buf.addVertex([pts.reduce((s, p) => s + p[0], 0) / n, 0.02, pts.reduce((s, p) => s + p[1], 0) / n], [0, 1, 0], pavingColor, [0, 0], b.seed, 0)
+    const outline: number[] = []
+    for (const p of pts) outline.push(buf.addVertex([p[0], 0.02, p[1]], [0, 1, 0], pavingColor, [0, 0], b.seed, 0))
+    for (let i = 0; i < n; i++) buf.addTri(cv, outline[i], outline[(i + 1) % n], [0, 1, 0], tri + n + 20)
+    return
+  }
   const list = KIND_COLORS[b.kind] ?? HOUSE_COLORS
   const base = hexToRgb(list[Math.floor(b.seed * list.length) % list.length])
   const wallColor = shade(base, 0.94 + b.seed * 0.12)
-  const roofList = b.kind <= 2 ? ROOF_COLORS : ROOF_GREYS
+  const roofList = b.kind <= 2 ? ROOF_COLORS : areaAbs > 900 ? ROOF_WARM_GREYS : ROOF_GREYS
   const roofColor = shade(hexToRgb(roofList[Math.floor(b.seed * 613) % roofList.length]), 0.94 + b.seed * 0.12)
   const parapetColor = shade(wallColor, 1.12)
   // Shops and malls get a coloured street-level band; big civic blocks, stations and apartment bases too.
   const shopColor = b.kind === 2 || ((b.kind === 3 || b.kind === 6 || b.kind === 1) && areaAbs > 300) ? hexToRgb(SHOP_COLORS[Math.floor(b.seed * 997) % SHOP_COLORS.length]) : undefined
-  const wallV = (p2: V3, nx: number, nz: number, w: V2, wall: number): number => buf.addVertex(p2, [nx, 0, nz], wallColor, w, b.seed, wall)
+  const wallV = (p2: V3, nx: number, nz: number, w: V2, wall: number): number => buf.addVertex(p2, [nx, 0, nz], wallColor, w, b.seed, wall, b.kind)
   let u = 0
   let edge = 0
   for (let i = 0; i < n; i++) {
@@ -338,6 +375,24 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boole
   if (areaAbs > 500 && h < 40) {
     addSlab(buf, cx, cz, h + 0.25, 4.5, 3.0, 0.18, hexToRgb('#8fb4c4'), roofTri + 32, 'x')
   }
+  // Large flat roofs never stay bare: a grid of AC units, water tanks and a solar
+  // array so the slab reads as a working roof from above.
+  if (areaAbs > 600) {
+    const ac = hexToRgb('#b9bdb6')
+    // Prop count scales with the slab so 100 m roofs never read as one bare plate.
+    const nAc = Math.min(9, 3 + Math.floor(areaAbs / 450))
+    for (let k = 0; k < nAc; k++) {
+      const t = 0.2 + ((k * 0.37) % 1) * 0.6
+      addBox(buf, cx + (pts[0][0] - cx) * t, cz + (pts[0][1] - cz) * t, h, 1.6, 1.2, 0.85 + (k % 3) * 0.2, shade(ac, 0.9 + (k % 3) * 0.05), roofTri + 60 + k)
+    }
+    addCylinder(buf, cx + (cx - pts[1][0]) * 0.35, cz + (cz - pts[1][1]) * 0.35, h, 0.75, 1.3, hexToRgb('#23262b'), roofTri + 64)
+    addSlab(buf, cx + (pts[2][0] - cx) * 0.3, cz + (pts[2][1] - cz) * 0.3, h + 0.45, 5.0, 2.4, 0.4, hexToRgb('#2c4a66'), roofTri + 66, 'z')
+    // Mega slabs also get a roof garden and a second solar array.
+    if (areaAbs > 1500 && n > 3) {
+      addSlab(buf, cx + (cx - pts[3][0]) * 0.25, cz + (cz - pts[3][1]) * 0.25, h + 0.3, 8.0, 5.0, 0.35, hexToRgb('#6f8f5a'), roofTri + 68, 'x')
+      addSlab(buf, cx + (pts[3][0] - cx) * 0.25, cz + (pts[3][1] - cz) * 0.25, h + 0.45, 4.0, 2.2, 0.4, hexToRgb('#2c4a66'), roofTri + 69, 'z')
+    }
+  }
   // Balconies and sun shades on the street-facing wall of low residential blocks.
   const p0 = pts[0], p1 = pts[1]
   const fx = p1[0] - p0[0], fz = p1[1] - p0[1]
@@ -353,6 +408,12 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boole
     }
     if (b.kind === 0) addSlab(buf, mx + nx * 0.5, mz + nz * 0.5, 3.4, Math.min(flen * 0.7, 5), 1.1, 0.5, hexToRgb(b.seed > 0.5 ? '#c96f4e' : '#f2e3c2'), roofTri + 48, 'z')
   }
+  // Shopping streets get a coloured awning over the shopfront.
+  if (b.kind === 2 && flen > 4 && shopColor) {
+    const ux = fx / flen, uz = fz / flen
+    const nx = sign * uz, nz = -sign * ux
+    addSlab(buf, (p0[0] + p1[0]) / 2 + nx * 0.55, (p0[1] + p1[1]) / 2 + nz * 0.55, 3.1, Math.min(flen * 0.7, 5), 1.2, 0.55, shopColor, roofTri + 49, 'z')
+  }
   // Ground plot: a soft paved outline around each building, so the ground between
   // houses reads as yards and courtyards instead of one flat brown. The plot sits
   // just under road level, so roads and footpaths always cover its edges — no hard
@@ -360,7 +421,7 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boole
   let plotColor: V3
   if (b.garden) plotColor = shade(hexToRgb('#79a05a'), 0.9 + hash1(b.seed * 3.7) * 0.2)
   else if (b.kind === 4) plotColor = shade(hexToRgb('#b3a68f'), 0.92 + hash1(b.seed * 5.1) * 0.16)
-  else plotColor = shade(hexToRgb('#bdb4a2'), 0.94 + hash1(b.seed * 2.3) * 0.12)
+  else plotColor = shade(hexToRgb('#cfc6b0'), 0.94 + hash1(b.seed * 2.3) * 0.12)
   const cv = buf.addVertex([cx, 0.02, cz], [0, 1, 0], plotColor, [0, 0], b.seed, 0)
   const outline: number[] = []
   for (let i = 0; i < n; i++) {
@@ -503,10 +564,12 @@ function addCrossing(buf: GeoBuf, pts: [number, number][], width: number, at: [n
   const white = hexToRgb('#e8e4d8')
   for (let o = -hw + 0.6; o + 0.45 < hw; o += 1.0) {
     const cx = at[0] + nx * (o + 0.22), cz = at[1] + nz * (o + 0.22)
-    const a = buf.addVertex([cx - ux * 1.6 - nx * 0.22, 0.045, cz - uz * 1.6 - nz * 0.22], [0, 1, 0], white, [0, 0], 0, 0)
-    const b = buf.addVertex([cx + ux * 1.6 - nx * 0.22, 0.045, cz + uz * 1.6 - nz * 0.22], [0, 1, 0], white, [0, 0], 0, 0)
-    const c = buf.addVertex([cx + ux * 1.6 + nx * 0.22, 0.045, cz + uz * 1.6 + nz * 0.22], [0, 1, 0], white, [0, 0], 0, 0)
-    const d = buf.addVertex([cx - ux * 1.6 + nx * 0.22, 0.045, cz - uz * 1.6 + nz * 0.22], [0, 1, 0], white, [0, 0], 0, 0)
+    // 0.07, above the lane dashes (0.05) and edge lines: two white surfaces must never
+    // sit at the same depth, or the night view turns into flickering noise.
+    const a = buf.addVertex([cx - ux * 1.6 - nx * 0.22, 0.07, cz - uz * 1.6 - nz * 0.22], [0, 1, 0], white, [0, 0], 0, 0)
+    const b = buf.addVertex([cx + ux * 1.6 - nx * 0.22, 0.07, cz + uz * 1.6 - nz * 0.22], [0, 1, 0], white, [0, 0], 0, 0)
+    const c = buf.addVertex([cx + ux * 1.6 + nx * 0.22, 0.07, cz + uz * 1.6 + nz * 0.22], [0, 1, 0], white, [0, 0], 0, 0)
+    const d = buf.addVertex([cx - ux * 1.6 + nx * 0.22, 0.07, cz - uz * 1.6 + nz * 0.22], [0, 1, 0], white, [0, 0], 0, 0)
     buf.addQuad(a, b, c, d, [0, 1, 0], triId)
   }
 }

@@ -24,7 +24,7 @@ export interface TileEntry {
 
 interface QueueItem { col: number; row: number; dist: number; stage: TileStage }
 
-function geometryOf(pack: { position: Float32Array; normal: Float32Array; color: Float32Array; win?: Float32Array; seed?: Float32Array; wall?: Float32Array; triIndex?: Uint32Array; ids?: Uint32Array }): THREE.BufferGeometry {
+function geometryOf(pack: { position: Float32Array; normal: Float32Array; color: Float32Array; win?: Float32Array; seed?: Float32Array; wall?: Float32Array; kind?: Float32Array; triIndex?: Uint32Array; ids?: Uint32Array }): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry()
   geo.setAttribute('position', new THREE.BufferAttribute(pack.position, 3))
   geo.setAttribute('normal', new THREE.BufferAttribute(pack.normal, 3))
@@ -33,6 +33,7 @@ function geometryOf(pack: { position: Float32Array; normal: Float32Array; color:
     geo.setAttribute('aWin', new THREE.BufferAttribute(pack.win, 2))
     geo.setAttribute('aSeed', new THREE.BufferAttribute(pack.seed, 1))
     geo.setAttribute('aWall', new THREE.BufferAttribute(pack.wall, 1))
+    if (pack.kind) geo.setAttribute('aKind', new THREE.BufferAttribute(pack.kind, 1))
   }
   if (pack.triIndex && pack.triIndex.length > 0) geo.setIndex(new THREE.BufferAttribute(pack.triIndex, 1))
   geo.computeBoundingSphere()
@@ -144,7 +145,11 @@ export class TileManager {
 
   /** Near tiles gain their detail right after the blocks; far tiles only when the browser is idle. */
   private pump(): void {
-    while (this.blockQueue.length > 0 && this.inFlight < 3) {
+    // Near upgrades reserve one of the three worker slots while blocks are still loading,
+    // so the foreground reaches its windows and roof detail instead of standing as
+    // featureless blocks until every tile in range has been built.
+    const reserve = this.detailQueue.some((q) => q.stage === 'near') ? 1 : 0
+    while (this.blockQueue.length > 0 && this.inFlight < 3 - reserve) {
       const job = this.blockQueue.shift()
       if (!job) break
       this.inFlight++
@@ -152,14 +157,12 @@ export class TileManager {
       this.worker.postMessage({ type: 'tile', col: job.col, row: job.row, detail: job.stage })
     }
     const idle = this.blockQueue.length === 0 && this.inFlight === 0 && this.detailQueue.length > 0
-    while (this.detailQueue.length > 0 && (idle || this.detailQueue[0].stage === 'near')) {
-      if (this.inFlight >= 3) break
+    while (this.detailQueue.length > 0 && this.inFlight < 3 && (idle || this.detailQueue[0].stage === 'near')) {
       const job = this.detailQueue.shift()
       if (!job) break
       this.inFlight++
       this.pending.add(this.key(job.col, job.row))
       this.worker.postMessage({ type: 'tile', col: job.col, row: job.row, detail: job.stage })
-      if (!idle) break   // one near upgrade at a time keeps the first picture fast
     }
   }
 

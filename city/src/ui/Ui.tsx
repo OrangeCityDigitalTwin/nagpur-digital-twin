@@ -127,12 +127,15 @@ export function Ui({ world, transit }: Props) {
   // one-second tick: clock, heading, trains running
   useEffect(() => {
     function tick(): void {
-      setSimNow(world.clock.now())
+      const now = world.clock.now()
+      setSimNow(now)
       const dir = new THREE.Vector3()
       world.camera.getWorldDirection(dir)
       setHeading(Math.atan2(dir.x, -dir.z))
       const trains = transit.trains()
-      setTrainsRunning(trains.length)
+      // the shown count comes from the timetable at the shown minute, so two views of one
+      // minute always agree; the scene list is what the camera follows
+      setTrainsRunning(transit.trainsAt ? transit.trainsAt(now) : trains.length)
       const nextId = trains[0]?.next ?? ''
       setRideNext(nextId === '' ? '' : transit.stations.find((s) => s.id === nextId)?.name ?? '')
     }
@@ -385,6 +388,17 @@ export function Ui({ world, transit }: Props) {
     }, 2700)
   }
 
+  /** Follow the train this ticket is for, so fare → ticket → ride is one path. */
+  function rideTicket(t: Ticket): void {
+    const running = transit.trains()
+    const train = running.find((x) => x.line === t.line) ?? running[0]
+    if (!train) return
+    setMode('ride')
+    setInCab(false)
+    world.setMode('ride')
+    world.follow(train.object)
+  }
+
   async function seeTrip(trip: Trip): Promise<void> {
     world.setMode('orbit')
     setMode('orbit')
@@ -426,6 +440,7 @@ export function Ui({ world, transit }: Props) {
         weather={weather}
         layers={layers}
         trainsRunning={trainsRunning}
+        service={transit.serviceWindow?.() ?? null}
         rideNext={rideNext}
         shareUrl={shareUrl()}
         isPhone={isPhone}
@@ -471,7 +486,33 @@ export function Ui({ world, transit }: Props) {
         onAbout={() => setAbout(true)}
       />
 
-      <Panel tab={tab} onTab={setTab} expanded={sheetExpanded} onExpanded={setSheetExpanded} isPhone={isPhone}>
+      <Panel
+        tab={tab}
+        onTab={setTab}
+        expanded={sheetExpanded}
+        onExpanded={setSheetExpanded}
+        isPhone={isPhone}
+        peek={
+          <>
+            <button
+              type="button"
+              className="ui-farebar-route"
+              aria-label={fareFrom === fareTo ? `Open the city panel, ${fareFrom} fares` : `Open the city panel, ${fareFrom} to ${fareTo}`}
+            >
+              <span>{fareFrom === fareTo ? fareFrom : `${fareFrom} → ${fareTo}`}</span>
+              {fareFrom !== fareTo && fares && <strong>{money(fares.fare(fareFrom, fareTo) ?? 0)}</strong>}
+            </button>
+            <button
+              type="button"
+              className="ui-primary ui-farebar-buy"
+              disabled={fareFrom === fareTo || !fares || fares.fare(fareFrom, fareTo) === undefined}
+              onClick={() => buyFare(fareFrom, fareTo)}
+            >
+              <TicketIcon size={16} aria-hidden="true" /> Get a ticket
+            </button>
+          </>
+        }
+      >
         {tab === 'fares' && <FaresTab table={fares} failed={faresFailed} from={fareFrom} to={fareTo} refs={refs} onFrom={setFareFrom} onTo={setFareTo} onBuy={buyFare} />}
         {tab === 'trip' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -503,7 +544,7 @@ export function Ui({ world, transit }: Props) {
             />
             {(trips || showTickets) && (
               <div ref={ticketRef} style={{ borderTop: '1px solid var(--c-border)', paddingTop: 12 }}>
-                <TicketSection tickets={tickets} offers={offers} simNow={simNow} gateFor={gateFor} onSell={sellTicket} onBuyOffer={buyOffer} onGate={gateTicket} />
+                <TicketSection tickets={tickets} offers={offers} simNow={simNow} gateFor={gateFor} onSell={sellTicket} onBuyOffer={buyOffer} onGate={gateTicket} onRide={rideTicket} />
               </div>
             )}
             {!trips && !showTickets && (
@@ -581,13 +622,6 @@ export function Ui({ world, transit }: Props) {
           <strong style={{ fontSize: 13 }}>Simulation. Not an official service of Maha Metro or the city.</strong>
           <button type="button" className="ui-primary" onClick={() => setAbout(false)}>Close</button>
         </div>
-      )}
-
-      {isPhone && !sheetExpanded && fares && fareFrom !== fareTo && (
-        <button type="button" className="ui-farepeek" onClick={() => setSheetExpanded(true)}>
-          <span>{fareFrom} → {fareTo}</span>
-          <strong>{money(fares.fare(fareFrom, fareTo) ?? 0)}</strong>
-        </button>
       )}
 
       <div className="ui-credit">

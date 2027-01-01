@@ -196,6 +196,15 @@ export function loadProps(world: World, stations: StationInfo[]): Promise<void> 
         sign.rotation.y = -Math.PI / 2
         sign.userData.prop = { id: 'prop-hall-sign', label: `${st.name} hall sign` }
         obj.add(sign)
+        // The long street-facing wall carries the same name above its curtain wall.
+        const east = new THREE.Mesh(
+          new THREE.PlaneGeometry(20, 4.6),
+          new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: 0.45, transparent: true, side: THREE.DoubleSide }),
+        )
+        east.position.set(13.7, 0, 18)
+        east.rotation.y = Math.PI / 2
+        east.userData.prop = { id: 'prop-hall-sign-e', label: `${st.name} hall sign` }
+        obj.add(east)
       }
     }
     group.add(obj)

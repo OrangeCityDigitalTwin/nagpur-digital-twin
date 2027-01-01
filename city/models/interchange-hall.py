@@ -35,9 +35,20 @@ L.box('sign-band', (1.0, 11, 1.4), (-13.6, 0, 7.6), SIGN)
 # Vertical fins give the west facade rhythm.
 for i, y in enumerate((-12, -6, 6, 12)):
     L.box(f'fin-{i}', (0.5, 0.5, 16), (-13.3, y, 9), STONE_LIGHT, bevel_width=0.06)
-# Window bands on the east and both side faces.
-L.box('window-east-a', (0.3, 28, 1.4), (13.2, 0, 8), GLASS)
-L.box('window-east-b', (0.3, 28, 1.4), (13.2, 0, 15), GLASS)
+# East face: the long wall beside the station gets its own entrance, glass
+# curtain, grand stair and escalator, so it never reads as blank stone.
+L.box('curtain-east', (0.6, 28, 8), (13.2, 0, 12), GLASS)
+L.box('portal-east', (1.2, 9, 5.5), (13.3, 0, 2.75), DARK)
+L.box('door-east-l', (0.5, 1.6, 3.2), (13.7, -1.0, 1.6), GLASS)
+L.box('door-east-r', (0.5, 1.6, 3.2), (13.7, 1.0, 1.6), GLASS)
+# Raised porch in front of the portal, reached by a grand stair and escalator.
+L.box('porch-east', (4, 12, 2.4), (15.5, 0, 1.2), STONE_LIGHT, bevel_width=0.1)
+for i in range(6):
+    L.box(f'step-east-{i}', (0.8, 12, 0.4), (17.9 + i * 0.8, 0, 2.2 - i * 0.4), STONE_LIGHT, bevel_width=0.04)
+L.box('escalator-east', (8.4, 1.6, 0.5), (19.6, -4.6, 1.5), STEEL, rot=(0, math.radians(-17), 0))
+L.box('escalator-rail-l', (8.6, 0.15, 1.1), (19.6, -5.5, 2.1), STEEL, rot=(0, math.radians(-17), 0))
+L.box('escalator-rail-r', (8.6, 0.15, 1.1), (19.6, -3.7, 2.1), STEEL, rot=(0, math.radians(-17), 0))
+# Window bands on the side faces.
 L.box('window-north-a', (20, 0.3, 1.4), (0, 18.2, 8), GLASS)
 L.box('window-north-b', (20, 0.3, 1.4), (0, 18.2, 15), GLASS)
 L.box('window-south-a', (20, 0.3, 1.4), (0, -18.2, 8), GLASS)

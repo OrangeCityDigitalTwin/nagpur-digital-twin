@@ -1,5 +1,5 @@
 {
- "disclaimer": "This is a simulation for information and learning, not an official service of Maha Metro, the Nagpur Municipal Corporation or any other authority. Real facts are shown with their source and the date on which they were taken; they may have changed since. Train positions, traffic, people, crowding, tickets and nearly all building heights are simulated or estimated. Before travelling please check metrorailnagpur.com.",
+ "disclaimer": "This is a simulation for information and learning, not an official service of Maha Metro, the Nagpur Municipal Corporation or any other authority. Real facts are shown with their source and the date on which they were taken; they may have changed since. Train positions follow the open timetable minute by minute; traffic, people, crowding, tickets and nearly all building heights are simulated or estimated. Before travelling please check metrorailnagpur.com.",
  "references": [
   {
    "id": "osm",
@@ -47,7 +47,7 @@
    "publisher": "India Metro (reclaim.city)",
    "url": "https://github.com/reclaimchennai/India_GTFS",
    "licence": "ODbL",
-   "use": "Timetable and fares of the simulated trains; not an official feed",
+   "use": "Departure times and fares used by the trains in this city; not an official feed",
    "dataDate": "2026-12-07",
    "accessed": "2027-01-01"
   },

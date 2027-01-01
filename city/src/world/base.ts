@@ -59,9 +59,9 @@ export class BaseLayer {
     ground.rotateX(-Math.PI / 2)
     const gPos = ground.getAttribute('position')
     const gColor = new Float32Array(gPos.count * 3)
-    // Warm beige and concrete, not a green field: parks and trees keep the green.
-    const base = new THREE.Color('#c9b393')
-    const alt = new THREE.Color('#a6947a')
+    // Light warm paving between blocks — never dark muddy brown; parks and trees keep the green.
+    const base = new THREE.Color('#d6c4a2')
+    const alt = new THREE.Color('#c2b092')
     const HAZE = new THREE.Color('#c9cfd4')
     for (let i = 0; i < gPos.count; i++) {
       const x = gPos.getX(i), z = gPos.getZ(i)

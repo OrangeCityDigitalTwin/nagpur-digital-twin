@@ -51,34 +51,38 @@ interface Props {
   onSell(ticket: Ticket): void
   onBuyOffer(offer: MarketOffer): void
   onGate(ticket: Ticket): void
+  /** Follow the train this ticket is for, so fare → ticket → ride is one path. */
+  onRide(ticket: Ticket): void
 }
 
-export function TicketSection({ tickets, offers, simNow, gateFor, onSell, onBuyOffer, onGate }: Props) {
+export function TicketSection({ tickets, offers, simNow, gateFor, onSell, onBuyOffer, onGate, onRide }: Props) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div className="ui-section-title">Your tickets</div>
       {tickets.length === 0 && <div className="ui-muted">No tickets yet. Find a trip and pick “Get a ticket”.</div>}
       {tickets.map((t) => (
-        <div key={t.id} className="ui-card" style={{ boxShadow: 'none', borderColor: 'var(--c-border)', display: 'flex', gap: 10, alignItems: 'center' }}>
-          <QrCode code={t.code} />
-          <div style={{ fontSize: 12.5, flex: 1 }}>
-            <strong>{t.fromName} → {t.toName}</strong>
-            <div className="ui-muted">{t.code}</div>
-            <div className="ui-muted">{money(t.fare)} · bought {timeHM(t.boughtAt)}</div>
-            {gateFor === t.id ? (
-              <div style={{ marginTop: 4 }}>
-                <Gate />
+        <div key={t.id} className="ui-card" style={{ boxShadow: 'none', borderColor: 'var(--c-border)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+            <QrCode code={t.code} />
+            <div style={{ fontSize: 12.5, flex: 1 }}>
+              <strong>{t.fromName} → {t.toName}</strong>
+              <div className="ui-muted">{t.code}</div>
+              <div className="ui-muted">{money(t.fare)} · bought {timeHM(t.boughtAt)}</div>
+              {gateFor === t.id ? (
                 <div className="ui-muted">Scanning at the gate…</div>
-              </div>
-            ) : t.used ? (
-              <div className="ui-muted" style={{ color: 'var(--c-ok)' }}>Used · at the gate</div>
-            ) : (
-              <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-                <button type="button" className="ui-btn" style={{ padding: '3px 8px', fontSize: 12 }} onClick={() => onGate(t)}>Scan at gate</button>
-                <button type="button" className="ui-btn" style={{ padding: '3px 8px', fontSize: 12 }} onClick={() => onSell(t)}>List for resale</button>
-              </div>
-            )}
+              ) : t.used ? (
+                <div className="ui-muted" style={{ color: 'var(--c-ok)' }}>Used · at the gate</div>
+              ) : null}
+            </div>
           </div>
+          {gateFor === t.id ? <Gate /> : !t.used ? (
+            // full card width so the three actions stay on one line each instead of wrapping
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button type="button" className="ui-btn ui-btn-outline" style={{ padding: '3px 8px', fontSize: 12, whiteSpace: 'nowrap' }} onClick={() => onGate(t)}>Scan at gate</button>
+              <button type="button" className="ui-btn ui-btn-outline" style={{ padding: '3px 8px', fontSize: 12, whiteSpace: 'nowrap' }} onClick={() => onRide(t)}>Ride this train</button>
+              <button type="button" className="ui-btn ui-btn-outline" style={{ padding: '3px 8px', fontSize: 12, whiteSpace: 'nowrap' }} onClick={() => onSell(t)}>List for resale</button>
+            </div>
+          ) : null}
         </div>
       ))}
       <div className="ui-section-title">Resale market</div>
@@ -88,7 +92,7 @@ export function TicketSection({ tickets, offers, simNow, gateFor, onSell, onBuyO
         <div key={o.id} className="ui-card" style={{ boxShadow: 'none', borderColor: 'var(--c-border)', display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
           <span style={{ flex: 1 }}>{o.fromName} → {o.toName}<br /><span className="ui-muted">from {o.seller} · listed {timeHM(o.listedAt)}</span></span>
           <strong>{money(o.price)}</strong>
-          <button type="button" className="ui-btn" style={{ padding: '3px 8px', fontSize: 12 }} onClick={() => onBuyOffer(o)}>Buy</button>
+          <button type="button" className="ui-btn ui-btn-outline" style={{ padding: '3px 8px', fontSize: 12 }} onClick={() => onBuyOffer(o)}>Buy</button>
         </div>
       ))}
       <div className="ui-muted" style={{ fontSize: 11.5 }}>Simulation. Not an official service of Maha Metro or the city.</div>

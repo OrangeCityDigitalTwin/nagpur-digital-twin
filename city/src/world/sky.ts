@@ -48,10 +48,15 @@ export function paletteFor(simMs: number, lat: number, lon: number): Palette {
   const { alt } = solar(simMs, lat, lon)
   const night = 1 - THREE.MathUtils.smoothstep(alt, -0.12, 0.06)
   const golden = Math.max(0, 1 - Math.abs(alt + 0.02) / 0.26) * (1 - night)
+  // Dawn lift: while the sun is up but low, the whole sky brightens toward a warm
+  // peach so the morning view never reads dull and grey.
+  const dawn = golden * (1 - night)
   const sky = mixHex(DAY.sky, NIGHT.sky, night)
   if (golden > 0) sky.lerp(new THREE.Color(GOLD.sky), golden * 0.8)
+  if (dawn > 0) sky.lerp(new THREE.Color('#ffe4c6'), dawn * 0.22)
   const zenith = mixHex(DAY.zenith, NIGHT.zenith, night)
   if (golden > 0) zenith.lerp(new THREE.Color(GOLD.zenith), golden * 0.6)
+  if (dawn > 0) zenith.lerp(new THREE.Color('#7ea6d4'), dawn * 0.5)
   const haze = mixHex(DAY.haze, NIGHT.haze, night)
   if (golden > 0) haze.lerp(new THREE.Color(GOLD.haze), golden * 0.7)
   const sun = mixHex(DAY.sun, NIGHT.sun, night)
@@ -65,12 +70,13 @@ export function paletteFor(simMs: number, lat: number, lon: number): Palette {
   const horizonTop = new THREE.Color(GOLD_HORIZON_TOP).lerp(new THREE.Color('#232030'), night)
   return {
     sky, zenith, haze, fog, sun, horizon, horizonTop,
-    sunIntensity: THREE.MathUtils.lerp(2.55, 0.5, night),
-    hemiIntensity: THREE.MathUtils.lerp(0.46, 0.34, night),
+    // More light on the buildings at dawn, so facades never fall into shadow-grey.
+    sunIntensity: THREE.MathUtils.lerp(2.55, 0.5, night) + dawn * 0.85,
+    hemiIntensity: THREE.MathUtils.lerp(0.46, 0.34, night) + dawn * 0.24,
     hemiSky, hemiGround,
     // Slightly higher night ambient, warm from the ground: foreground masses read
     // as deep warm brown instead of flat black.
-    ambient: THREE.MathUtils.lerp(0.2, 0.17, night),
+    ambient: THREE.MathUtils.lerp(0.2, 0.17, night) + dawn * 0.08,
     night, golden,
   }
 }
@@ -105,13 +111,13 @@ float hash13(vec3 p) {
 void main() {
   vec3 dir = normalize(vDir);
   float h = dir.y;
-  float t = pow(clamp(h, 0.0, 1.0), 0.45);
+  float t = pow(clamp(h, 0.0, 1.0), 0.30);
   vec3 col = mix(uSky, uZenith, t);
-  col = mix(col, uHazeColor, uHaze * exp(-max(h, 0.0) * 5.0) * 0.65);
+  col = mix(col, uHazeColor, uHaze * exp(-max(h, 0.0) * 7.0) * 0.5);
   col = mix(col, uHazeColor, smoothstep(0.02, -0.12, h) * 0.8);
   // Warm orange-to-peach band hugging the horizon at sunrise and sunset.
-  float band = 1.0 - smoothstep(-0.02, 0.30, h);
-  col = mix(col, mix(uHorizonTop, uHorizon, smoothstep(0.12, -0.04, h)), uGolden * band * 0.82);
+  float band = 1.0 - smoothstep(-0.02, 0.24, h);
+  col = mix(col, mix(uHorizonTop, uHorizon, smoothstep(0.12, -0.04, h)), uGolden * band * 0.95);
   float sd = dot(dir, uSunDir);
   float disc = smoothstep(0.99992, 0.999965, sd);
   float halo = pow(max(sd, 0.0), 220.0) * 0.5 + pow(max(sd, 0.0), 10.0) * 0.10;

@@ -177,10 +177,10 @@ export function TripPlanner(p: Props) {
                   {minutesBetween(trip.departs, trip.arrives)} min · {trip.legs.length ? money(trip.fare) : 'free'}
                 </span>
                 <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-                  <button type="button" className="ui-btn" style={{ padding: '4px 10px', fontSize: 12.5 }} onClick={() => p.onSee(trip)}>See the trip</button>
+                  <button type="button" className="ui-btn ui-btn-outline" style={{ padding: '4px 10px', fontSize: 12.5 }} onClick={() => p.onSee(trip)}>See the trip</button>
                   {/* a walk needs no ticket */}
                   {trip.legs.length > 0 && (
-                    <button type="button" className="ui-btn" style={{ padding: '4px 10px', fontSize: 12.5 }} onClick={() => p.onBuy(trip)}>Get a ticket</button>
+                    <button type="button" className="ui-btn ui-btn-outline" style={{ padding: '4px 10px', fontSize: 12.5 }} onClick={() => p.onBuy(trip)}>Get a ticket</button>
                   )}
                 </span>
               </div>

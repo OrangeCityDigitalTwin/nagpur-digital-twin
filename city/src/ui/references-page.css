@@ -84,6 +84,12 @@ html, body { margin: 0; }
 
 @media (max-width: 560px) { .wrap .cols { grid-template-columns: 1fr; } }
 
+/* on a phone the page links are tap targets like any other: at least 44px tall */
+@media (max-width: 767px) {
+  .wrap .back { min-height: 44px; }
+  .wrap ol.refs .title a { display: inline-block; min-height: 44px; vertical-align: middle; }
+}
+
 @media print {
   .wrap { background: #fff; color: #000; }
   .wrap .back { display: none; }

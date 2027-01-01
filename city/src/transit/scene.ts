@@ -29,6 +29,12 @@ const ELEVATED_HEIGHT = [10.5, 14.5]
 const RAIL_RISE = 0.16
 /** How far a door panel slides when fully open. */
 const DOOR_SLIDE = 1.3
+
+/**
+ * Yaw of the flat rooftop name plates: between the desktop (2.62) and phone (2.75)
+ * intro azimuths, so the roof names read left-to-right in the default overview.
+ */
+const ROOF_NAME_YAW = 2.68
 /** Platform people are drawn only while the camera is within this many metres of a station. */
 const PEOPLE_RADIUS = 700
 
@@ -43,6 +49,9 @@ interface LineScene {
   nameBoardMesh: THREE.InstancedMesh | null
   nameBoardMat: THREE.MeshStandardMaterial | null
   nameBoardStations: (StationInfo | undefined)[]
+  /** Flat name plate laid on the roof, readable from above. */
+  roofNameMesh: THREE.InstancedMesh | null
+  roofNameMat: THREE.MeshStandardMaterial | null
   headMesh: THREE.InstancedMesh | null
   midMesh: THREE.InstancedMesh | null
   doorPosMesh: THREE.InstancedMesh | null
@@ -105,6 +114,9 @@ function meshColor(mesh: THREE.Mesh, stripe: THREE.Color | null): THREE.Color {
   // The line band on each car carries the line colour, by mesh name or material name.
   const named = mesh.name.startsWith('line') || mesh.name.startsWith('stripe')
   if (stripe !== null && (named || mat.name === 'line')) return stripe
+  // The car body carries a light tint of the line colour, so even a distant train
+  // reads as its line: Orange Line trains orange, Aqua Line aqua.
+  if (stripe !== null && mat.name === 'body') return stripe.clone().lerp(new THREE.Color('#f4f6f8'), 0.45)
   return mat.color !== undefined ? mat.color : new THREE.Color('#cccccc')
 }
 
@@ -211,6 +223,32 @@ function drawNameCell(ctx: CanvasRenderingContext2D, x: number, y: number, w: nu
   fitText(ctx, nameMr !== '' ? `${mr} • ${name}` : name, x + w / 2, y + h * 0.72, w - 60, 40)
 }
 
+/**
+ * Rooftop name plate cell: dark background, line-coloured bands top and bottom, and the
+ * station name in large white English and Marathi letters, meant to be read from above.
+ */
+function drawRoofCell(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, name: string, nameMr: string, color: THREE.Color): void {
+  const pad = 10
+  ctx.fillStyle = '#252b34'
+  roundedRect(ctx, x + pad, y + pad, w - 2 * pad, h - 2 * pad, 36)
+  ctx.fill()
+  ctx.fillStyle = `#${color.getHexString()}`
+  ctx.fillRect(x + pad + 16, y + pad + 16, w - 2 * pad - 32, 14)
+  ctx.fillRect(x + pad + 16, y + h - pad - 30, w - 2 * pad - 32, 14)
+  ctx.fillStyle = '#f6f4ee'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  const mr = nameMr !== '' && nameMr !== name ? nameMr : name
+  // Both lines sit in the upper half of the cell: the plate tilts back over the
+  // canopy, and only the upper half clears the roof apex at shallow angles.
+  if (mr !== name) {
+    fitText(ctx, mr, x + w / 2, y + h * 0.28, w - 60, 84)
+    fitText(ctx, name, x + w / 2, y + h * 0.52, w - 60, 72)
+  } else {
+    fitText(ctx, name, x + w / 2, y + h * 0.38, w - 60, 84)
+  }
+}
+
 /** Builds one deck segment with its pier, or a plain at-grade track slab. */
 function addTrackPiece(ls: LineScene, geos: THREE.BufferGeometry[], midMetres: number, segLen: number): void {
   const tp = pointAtExtended(ls.poly, midMetres)
@@ -264,10 +302,19 @@ function addTrackPiece(ls: LineScene, geos: THREE.BufferGeometry[], midMetres: n
     rail.translate(tp.x + tp.tz * side, h + 0.10, tp.z - tp.tx * side)
     geos.push(colorize(rail, new THREE.Color('#8f979e')))
   }
+  // Sleepers: perpendicular to the track every 2 m, under the rails.
+  const nSleepers = Math.max(1, Math.floor(segLen / 2))
+  for (let i = 0; i < nSleepers; i++) {
+    const along = -segLen / 2 + 1 + i * 2
+    const sleeper = new THREE.BoxGeometry(2.6, 0.12, 0.26)
+    sleeper.rotateY(yaw)
+    sleeper.translate(tp.x + tp.tx * along, h + 0.06, tp.z + tp.tz * along)
+    geos.push(colorize(sleeper, new THREE.Color('#3a4048')))
+  }
 }
 
 export function createTransitScene(world: World, data: MetroData, timetable: Timetable): TransitScene {
-  const traffic = createTraffic(world.scene, world.camera)
+  const traffic = createTraffic(world.scene, world.camera, timetable.lines.flatMap(l => l.stations.map(s => ({ x: s.x, z: s.z }))))
   const lines: LineScene[] = timetable.lines.map((lt, index) => {
     const source = data.lines.find(d => d.id === lt.id) ?? data.lines[index]
     const poly = buildPolyline((source?.points ?? []).map(p => ({ x: p[0], z: p[1] })))
@@ -278,7 +325,7 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       height: ELEVATED_HEIGHT[index] ?? 10.5 + 4 * index,
       meshes: [],
       modelMeshes: [],
-      nameBoardMesh: null, nameBoardMat: null, nameBoardStations: [],
+      nameBoardMesh: null, nameBoardMat: null, nameBoardStations: [], roofNameMesh: null, roofNameMat: null,
       headMesh: null, midMesh: null, doorPosMesh: null, doorNegMesh: null, lightMesh: null, glowMesh: null, midGlowMesh: null, signMesh: null, signStripeMesh: null, peopleMesh: null, signalMesh: null, signalLightMesh: null, lightsMesh: null, deckLightsMesh: null,
       headCapacity: 0, midCapacity: 0, doorCapacity: 0, lightCapacity: 0, glowCapacity: 0, midGlowCapacity: 0,
       headCount: 0, midCount: 0, doorPosCount: 0, doorNegCount: 0, lightCount: 0, glowCount: 0, midGlowCount: 0,
@@ -467,6 +514,8 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     // Room for every train the headway can put on the line at once, plus margin.
     // Worst case: a run stays active for runSeconds, so departures within one
     // run length overlap — two directions times (runSeconds / headway + 1), plus slack.
+    // The +2 beyond that leaves room for the showcase train parked at the
+    // station nearest the origin (see update).
     const maxRuns = 2 * (Math.ceil(ls.line.runSeconds / (HEADWAY_MIN * 60)) + 1) + 2
     ls.headCapacity = 2 * maxRuns + 2
     ls.midCapacity = maxRuns + 2
@@ -613,6 +662,47 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     })
     ls.meshes.push(ls.nameBoardMesh)
     world.scene.add(ls.nameBoardMesh)
+
+    // Rooftop name plate: one flat plate per station, lying on the roof and oriented
+    // so its text reads left-to-right in the default overview (see ROOF_NAME_YAW).
+    const rCanvas = document.createElement('canvas')
+    rCanvas.width = cols * cellW
+    rCanvas.height = rows * cellH
+    const rCtx = rCanvas.getContext('2d')
+    if (rCtx !== null) {
+      sts.forEach((s, i) => drawRoofCell(rCtx, (i % cols) * cellW, Math.floor(i / cols) * cellH, cellW, cellH, s.name, s.nameMr, ls.color))
+      const rTexture = new THREE.CanvasTexture(rCanvas)
+      rTexture.colorSpace = THREE.SRGBColorSpace
+      const rGeo = new THREE.PlaneGeometry(34, 7.6)
+      // One instance per station, so each reads its own cell directly (the sign
+      // boards above repeat every station four times and need their own mapping).
+      const roofOffsets = new Float32Array(sts.length * 2)
+      for (let i = 0; i < sts.length; i++) {
+        roofOffsets[i * 2] = (i % cols) / cols
+        roofOffsets[i * 2 + 1] = (rows - 1 - Math.floor(i / cols)) / rows
+      }
+      rGeo.setAttribute('aAtlasOffset', new THREE.InstancedBufferAttribute(roofOffsets, 2))
+      const rMat = new THREE.MeshStandardMaterial({ map: rTexture, emissiveMap: rTexture, emissive: '#ffffff', emissiveIntensity: 0.2, roughness: 0.7, metalness: 0.05 })
+      rMat.onBeforeCompile = shader => {
+        shader.vertexShader = 'attribute vec2 aAtlasOffset;\n' + shader.vertexShader.replace(
+          '#include <uv_vertex>',
+          '#include <uv_vertex>\n\tvMapUv += aAtlasOffset;\n\t#ifdef USE_EMISSIVEMAP\n\t\tvEmissiveMapUv += aAtlasOffset;\n\t#endif',
+        )
+      }
+      ls.roofNameMat = rMat
+      ls.roofNameMesh = new THREE.InstancedMesh(rGeo, rMat, sts.length)
+      ls.roofNameMesh.frustumCulled = false
+      sts.forEach((s, i) => {
+        const h = heightAtKm(ls, s.km)
+        // Stands above the canopy apex (platform + 6.4) and tilts back 0.45 rad so
+        // both text lines clear the roof at shallow viewing angles; the billboard in
+        // update() keeps it facing the camera from every approach.
+        tmpMatrix.compose(tmpVec.set(s.x, h + PLATFORM_RISE + 8.8, s.z), tmpQuat.setFromEuler(tmpEuler.set(-Math.PI / 2 + 0.45, ROOF_NAME_YAW, 0, 'YXZ')), tmpScale)
+        ls.roofNameMesh?.setMatrixAt(i, tmpMatrix)
+      })
+      ls.meshes.push(ls.roofNameMesh)
+      world.scene.add(ls.roofNameMesh)
+    }
   }
 
   /** A few people waiting on each platform, coloured like city clothing. */
@@ -786,6 +876,81 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       }
       next.push(info)
     }
+    // Showcase train: park one at the station nearest the world origin so the
+    // opening view always shows a train near the middle of the city (both
+    // desktop and phone intro targets look at the centre of the map).
+    for (const ls of lines) {
+      if (ls.headMesh === null || ls.midMesh === null) continue
+      let best = ls.line.stations[0]
+      let bestD = Infinity
+      for (const s of ls.line.stations) {
+        const d = s.x * s.x + s.z * s.z
+        if (d < bestD) { bestD = d; best = s }
+      }
+      const pid = `parked-${ls.line.id}`
+      const object = trainObject(pid)
+      const info: TrainInfo = {
+        id: pid,
+        line: ls.line.id,
+        from: ls.line.stations[0].name,
+        to: ls.line.stations[ls.line.stations.length - 1].name,
+        next: best.id,
+        nextAt: 0,
+        load: loadAt(pid, nowMs),
+        object,
+      }
+      active.add(pid)
+      next.push(info)
+      for (let i = 0; i < 3; i++) {
+        const carMetres = best.km * 1000 - i * CAR_STEP
+        const cp = pointAtExtended(ls.poly, carMetres)
+        const ch = heightAtKm(ls, carMetres / 1000)
+        // Head faces the direction of travel (same convention as the live trains).
+        let cyaw = Math.atan2(-cp.tx, -cp.tz)
+        if (i === 2) cyaw += Math.PI
+        tmpMatrix.compose(tmpVec.set(cp.x, ch + RAIL_RISE, cp.z), tmpQuat.setFromEuler(tmpEuler.set(0, cyaw, 0)), tmpScale)
+        const isHead = i !== 1
+        const bodyMesh = isHead ? ls.headMesh : ls.midMesh
+        if (bodyMesh !== null) {
+          const count = isHead ? ls.headCount : ls.midCount
+          const capacity = isHead ? ls.headCapacity : ls.midCapacity
+          if (count < capacity) {
+            bodyMesh.setMatrixAt(count, tmpMatrix)
+            const runsArr = isHead ? ls.headRuns : ls.midRuns
+            runsArr[count] = info
+            if (isHead) ls.headCount = count + 1
+            else ls.midCount = count + 1
+          }
+        }
+        // Doors stay shut: this is a parked train at rest, not a live dwell.
+        if (ls.doorPosMesh !== null && ls.doorPosCount < ls.doorCapacity) {
+          ls.doorPosMesh.setMatrixAt(ls.doorPosCount, tmpMatrix)
+          ls.doorPosCount++
+        }
+        if (ls.doorNegMesh !== null && ls.doorNegCount < ls.doorCapacity) {
+          ls.doorNegMesh.setMatrixAt(ls.doorNegCount, tmpMatrix)
+          ls.doorNegCount++
+        }
+        if (isHead) {
+          if (ls.lightMesh !== null && ls.lightCount < ls.lightCapacity) {
+            ls.lightMesh.setMatrixAt(ls.lightCount, tmpMatrix)
+            ls.lightCount++
+          }
+          if (ls.glowMesh !== null && ls.glowCount < ls.glowCapacity) {
+            ls.glowMesh.setMatrixAt(ls.glowCount, tmpMatrix)
+            ls.glowCount++
+          }
+        } else if (ls.midGlowMesh !== null && ls.midGlowCount < ls.midGlowCapacity) {
+          ls.midGlowMesh.setMatrixAt(ls.midGlowCount, tmpMatrix)
+          ls.midGlowCount++
+        }
+        if (i === 0) {
+          object.position.set(cp.x, ch + RAIL_RISE, cp.z)
+          object.rotation.set(0, cyaw + Math.PI, 0)
+          object.updateMatrixWorld()
+        }
+      }
+    }
     const cam = world.camera.position
     const night = daylightAt(nowMs) < 0.5
     for (const ls of lines) {
@@ -799,6 +964,18 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       if (ls.lightsMesh !== null) ls.lightsMesh.visible = night
       if (ls.deckLightsMesh !== null) ls.deckLightsMesh.visible = night
       if (ls.nameBoardMat !== null) ls.nameBoardMat.emissiveIntensity = night ? 0.55 : 0.12
+      if (ls.roofNameMat !== null) ls.roofNameMat.emissiveIntensity = night ? 0.4 : 0.08
+      if (ls.roofNameMesh !== null) {
+        // Billboard the roof plate toward the camera so its name stays readable
+        // from any approach angle, not only from one fixed azimuth.
+        ls.line.stations.forEach((s, i) => {
+          const h = heightAtKm(ls, s.km)
+          const yaw = Math.atan2(cam.x - s.x, cam.z - s.z)
+          tmpMatrix.compose(tmpVec.set(s.x, h + PLATFORM_RISE + 8.8, s.z), tmpQuat.setFromEuler(tmpEuler.set(-Math.PI / 2 + 0.45, yaw, 0, 'YXZ')), tmpScale)
+          ls.roofNameMesh?.setMatrixAt(i, tmpMatrix)
+        })
+        ls.roofNameMesh.instanceMatrix.needsUpdate = true
+      }
       if (ls.peopleMesh !== null) ls.peopleMesh.visible = ls.line.stations.some(s => Math.hypot(s.x - cam.x, s.z - cam.z) < PEOPLE_RADIUS)
     }
     for (const [id, obj] of trainObjects) {

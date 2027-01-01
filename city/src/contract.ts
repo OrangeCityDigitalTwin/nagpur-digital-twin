@@ -42,6 +42,10 @@ export interface Trip { legs: { line: string; from: StationInfo; to: StationInfo
 /** transit/: made by createTransit(world). */
 export interface Transit {
   stations: StationInfo[]; trains(): TrainInfo[]
+  /** Optional, added later: how many trains the timetable runs at this minute — the one source of the shown count. */
+  trainsAt?(atMs: number): number
+  /** Optional, added later: the first and last train of the Nagpur day, in minutes since Nagpur midnight. */
+  serviceWindow?(): { firstMin: number; lastMin: number } | null
   departures(stationId: string, count?: number): { line: string; to: string; at: number; load: number }[]
   plan(from: Spot | string, to: Spot | string, at: number): Trip[]
   ready: Promise<void>

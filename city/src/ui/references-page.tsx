@@ -3,16 +3,19 @@ import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { RefDoc } from './lib/references'
 import { loadReferences } from './lib/references'
+import { feedDateLabel } from '../transit/gtfs'
 import './references-page.css'
 
 const REAL = [
   'Building outlines and street, water, park shapes from OpenStreetMap',
   'Metro line and station names and positions from open data',
   'Names and places of landmarks and districts',
+  `Departure times and fares from the open GTFS feed of ${feedDateLabel()}`,
   'The facts of this page, each with its source and date',
 ]
 const SIMULATED = [
-  'Train positions, the timetable and the crowds: simulated',
+  'Train positions: calculated from the timetable above, minute by minute',
+  'Crowds and passenger loads: simulated',
   'Traffic and people: simulated',
   'Building heights where the data does not say: estimated',
   'Weather, the light of the day and tickets in play money: simulated',

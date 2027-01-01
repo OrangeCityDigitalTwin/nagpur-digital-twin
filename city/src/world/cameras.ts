@@ -29,6 +29,13 @@ export class CameraRig {
   private flyPos = new THREE.Vector3()
   private yaw = 0
   private pitch = -0.1
+  /** Walk spawn bookkeeping: tiles and transit meshes stream in after the mode switch, so the
+   * spawn clearance raycast re-runs a few times while the walk stand is still fresh. */
+  private walkSpawn = new THREE.Vector3()
+  private walkSpawnYaw = 0
+  private spawnChecksLeft = 0
+  private spawnCheckTimer = 0
+  private walkMoved = false
   private followTarget: THREE.Object3D | undefined
   private followDistance = 14
   private followCab = false
@@ -50,10 +57,12 @@ export class CameraRig {
   private disposed = false
 
   private dom: HTMLElement | null = null
+  private scene: THREE.Scene | null = null
 
-  constructor(camera: THREE.PerspectiveCamera, dom: HTMLElement) {
+  constructor(camera: THREE.PerspectiveCamera, dom: HTMLElement, scene?: THREE.Scene) {
     this.camera = camera
     this.dom = dom
+    this.scene = scene ?? null
     dom.style.touchAction = 'none'
     dom.addEventListener('pointerdown', this.onPointerDown)
     dom.addEventListener('pointermove', this.onPointerMove)
@@ -125,6 +134,7 @@ export class CameraRig {
     } else {
       this.yaw -= dx * 0.0032
       this.pitch = THREE.MathUtils.clamp(this.pitch - dy * 0.0032, -1.4, 1.4)
+      if (dx !== 0 || dy !== 0) this.walkMoved = true
     }
   }
 
@@ -200,11 +210,50 @@ export class CameraRig {
         this.flyPos.set(this.target.x, EYE, this.target.z)
         this.yaw = this.azimuth
         this.pitch = -0.05
+        this.walkSpawn.copy(this.flyPos)
+        this.walkSpawnYaw = this.yaw
+        this.walkMoved = false
+        this.spawnChecksLeft = 8
+        this.spawnCheckTimer = 0
+        this.clearSpawn()
       }
     }
     if (m === 'tour' && this.tourStops.length > 0) {
       this.tourTimer = 0
       void this.flyTo(this.tourStops[0], { seconds: 3 })
+    }
+  }
+
+  /** Walk mode should open onto a street, not a facade: cast rays in eight directions from the
+   * spawn, face the one with the longest clear run, and step back only if even that is
+   * blocked at arm's length. Tiles and station meshes stream in after the mode switch, so
+   * this re-runs while the spawn is still fresh. */
+  private clearSpawn(): void {
+    if (this.scene === null) return
+    const ray = new THREE.Raycaster()
+    ray.far = 24
+    let bestYaw = this.yaw
+    let bestDist = -1
+    for (let i = 0; i < 8; i++) {
+      const a = this.walkSpawnYaw + (i * Math.PI) / 4
+      const dir = new THREE.Vector3(-Math.sin(a), 0, -Math.cos(a))
+      ray.set(this.walkSpawn, dir)
+      const hit = ray.intersectObjects(this.scene.children, true)
+        .find((h) => h.object instanceof THREE.Mesh && h.object.visible)
+      const dist = hit ? hit.distance : ray.far
+      if (dist > bestDist) { bestDist = dist; bestYaw = a }
+    }
+    this.yaw = bestYaw
+    this.flyPos.copy(this.walkSpawn)
+    if (bestDist < 8) {
+      const fwd = new THREE.Vector3(-Math.sin(bestYaw), 0, -Math.cos(bestYaw))
+      for (let i = 0; i < 4; i++) {
+        ray.set(this.flyPos, fwd)
+        const blocked = ray.intersectObjects(this.scene.children, true)
+          .some((h) => h.object instanceof THREE.Mesh && h.object.visible)
+        if (!blocked) break
+        this.flyPos.addScaledVector(fwd, -3)
+      }
     }
   }
 
@@ -265,6 +314,18 @@ export class CameraRig {
       return
     }
     const k = this.speed * dt * 60
+    if (this.mode === 'walk' && this.spawnChecksLeft > 0 && !this.walkMoved) {
+      // Tiles and station meshes arrive after the mode switch; the first raycast can see
+      // through an empty scene, so re-check the spawn clearance as geometry lands.
+      this.spawnCheckTimer += dt
+      if (this.spawnCheckTimer >= 0.7) {
+        this.spawnCheckTimer = 0
+        this.spawnChecksLeft--
+        this.flyPos.copy(this.walkSpawn)
+        this.yaw = this.walkSpawnYaw
+        this.clearSpawn()
+      }
+    }
     if (this.mode === 'orbit') {
       if (this.keys.has('ArrowLeft')) this.azimuth += 0.02 * k
       if (this.keys.has('ArrowRight')) this.azimuth -= 0.02 * k
@@ -282,6 +343,7 @@ export class CameraRig {
       if (this.keys.has('KeyS')) this.flyPos.addScaledVector(forward, -speed)
       if (this.keys.has('KeyA')) this.flyPos.addScaledVector(right, -speed)
       if (this.keys.has('KeyD')) this.flyPos.addScaledVector(right, speed)
+      if (this.mode === 'walk' && (this.keys.has('KeyW') || this.keys.has('KeyS') || this.keys.has('KeyA') || this.keys.has('KeyD'))) this.walkMoved = true
       if (this.mode === 'fly') {
         if (this.keys.has('KeyQ') || this.keys.has('Space')) this.flyPos.y += speed
         if (this.keys.has('KeyE') || this.keys.has('ShiftLeft')) this.flyPos.y -= speed

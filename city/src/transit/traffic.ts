@@ -45,14 +45,14 @@ const HEAD_OFFSET: Record<VehicleKind, [number, number, number]> = {
   bus: [0, 1.0, -5.3],
 }
 /** Cap on the fleet so the draw and CPU cost stay small. */
-const FLEET_CAP = 640
+const FLEET_CAP = 760
 /** Vehicles and people are only drawn within this distance of the camera. */
 const NEAR_RADIUS = 1100
 /** Street lamps: one post every this many metres of major street, capped. */
 const LAMP_STEP = 15
 const LAMP_CAP = 240
 /** People on the footpaths, capped so the frame stays light. */
-const PEOPLE_CAP = 460
+const PEOPLE_CAP = 560
 /** Bus stops every this many metres along a street, first one this far in. */
 const BUS_STOP_STEP = 380
 const BUS_STOP_START = 140
@@ -270,7 +270,7 @@ function streetDensity(road: RoadGeo, rec: RoadRec): number {
   const tier = d < 500 ? 0 : d < 1500 ? 1 : d < 3500 ? 2 : 3
   // The fleet cap is spent near the centre first, so the opening view of the
   // city centre needs a higher density here or its streets read empty.
-  const count = tier === 0 ? 14 : tier === 1 ? 7 : tier === 2 ? 3 : 2
+  const count = tier === 0 ? 18 : tier === 1 ? 10 : tier === 2 ? 4 : 2
   return count + (rec.class <= 1 ? 2 : rec.class === 2 ? 1 : 0)
 }
 
@@ -322,8 +322,9 @@ export interface Traffic {
  * Loads the four vehicle models and the road file on the first update, then animates
  * traffic. Vehicles and people far from the camera are hidden.
  */
-export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera): Traffic {
+export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera, stationListIn?: { x: number; z: number }[]): Traffic {
   const camPos = camera !== undefined ? camera.position : null
+  const stationList = stationListIn ?? []
   let vehicles: Vehicle[] = []
   let roads: RoadGeo[] = []
   let records: RoadRec[] = []
@@ -473,6 +474,35 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera): Tr
         }
       }
     }
+    // Crowds at each station: clusters on the footpath beside the nearest street,
+    // so the entrances read as busy rather than empty.
+    for (const st of stationList) {
+      let ri = -1
+      let bestD = 260
+      for (const cand of eligible) {
+        const mid = roads[cand].points[Math.floor(roads[cand].points.length / 2)]
+        const d = Math.hypot(mid[0] - st.x, mid[1] - st.z)
+        if (d < bestD) { bestD = d; ri = cand }
+      }
+      if (ri < 0) continue
+      const road = roads[ri]
+      let sAt = 0
+      let bestPoint = Number.MAX_VALUE
+      for (let i = 0; i < road.points.length; i++) {
+        const d = Math.hypot(road.points[i][0] - st.x, road.points[i][1] - st.z)
+        if (d < bestPoint) { bestPoint = d; sAt = road.cum[i] }
+      }
+      for (let k = 0; k < 9 && people.length < PEOPLE_CAP; k++) {
+        const seed = deterministic(Math.round(st.x) * 13 + Math.round(st.z) * 7 + k * 5)
+        people.push({
+          road: ri,
+          s: sAt + (seed - 0.5) * 44,
+          dir: k % 2 === 0 ? 1 : -1,
+          speed: 0.9 + seed * 0.4,
+          side: k % 3 === 0 ? -1 : 1,
+        })
+      }
+    }
     if (people.length === 0) return
     const torso = new THREE.BoxGeometry(0.36, 0.8, 0.24)
     torso.translate(0, 0.4, 0)
@@ -588,8 +618,10 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera): Tr
     const postMat = new THREE.MeshStandardMaterial({ color: '#7b8087', roughness: 0.7, metalness: 0.3 })
     lampPosts = new THREE.InstancedMesh(postGeo, postMat, Math.max(1, spots.length))
     lampPosts.name = 'lamp-posts'
-    const headGeo = new THREE.BoxGeometry(6, 6, 6)
-    const headMat = new THREE.MeshBasicMaterial({ color: '#ffd9a0' })
+    // 6 m full-bright cubes merged into white patches along the viaduct at night;
+    // smaller amber heads read as lamps instead of glowing slabs.
+    const headGeo = new THREE.BoxGeometry(2.2, 2.4, 2.2)
+    const headMat = new THREE.MeshBasicMaterial({ color: '#e8a45c' })
     lampHeads = new THREE.InstancedMesh(headGeo, headMat, Math.max(1, spots.length))
     lampHeads.name = 'lamp-heads'
     spots.forEach((spot, i) => {

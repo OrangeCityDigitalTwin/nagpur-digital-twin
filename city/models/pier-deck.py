@@ -26,6 +26,10 @@ L.box('stripe-r', (0.5, 30, 0.22), (4.05, 0, 1.2), LINE, bevel_width=0.04)
 # Rails, lifted 2 cm so their base never sits coplanar with the deck top.
 L.box('rail-l', (0.14, 30, 0.16), (-0.75, 0, 0.10), STEEL)
 L.box('rail-r', (0.14, 30, 0.16), (0.75, 0, 0.10), STEEL)
+# Sleepers under the rails: without them the deck reads as one smooth slab. Every
+# 2 m, 2.6 m long, top at z=0.12 so the rails sit on them.
+for i in range(15):
+    L.box(f'sleeper-{i}', (2.6, 0.26, 0.12), (0, -14 + i * 2.0, 0.06), DARK)
 # Overhead line: a mast on the left parapet, a cantilever arm reaching over the
 # track, and the contact wire strung along the deck. Deck segments are placed
 # every <=30 m, so consecutive wires overlap and read as one continuous line.

@@ -21,7 +21,8 @@ export function InfoCard({ picked, onClose, onFly, onFares }: Props) {
   return (
     <div className="ui-card ui-info-card" role="dialog" aria-label={`About: ${picked.title}`}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-        <strong style={{ fontSize: 15.5 }}>{picked.title}</strong>
+        {/* kinds arrive as lowercase slugs ("civic"); show them as words */}
+        <strong style={{ fontSize: 15.5 }}>{picked.title.charAt(0).toUpperCase() + picked.title.slice(1)}</strong>
         <span className="ui-muted">{KIND_LABEL[picked.kind]}</span>
         <button type="button" className="ui-btn" aria-label="Close" style={{ marginLeft: 'auto', padding: '2px 8px', fontSize: 13 }} onClick={onClose}>
           <X size={14} aria-hidden="true" />

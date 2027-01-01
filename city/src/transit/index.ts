@@ -8,7 +8,7 @@
  */
 import type { Transit, World } from '../contract'
 import { fetchJson } from '../net'
-import { nextDepartures, type MetroData, type Timetable } from './timetable'
+import { activeRuns, departureMinutesFor, nextDepartures, type MetroData, type Timetable } from './timetable'
 import { buildGtfsTimetable, fareBetweenStations, matchStations } from './gtfs'
 import { plan } from './planner'
 import { loadProps } from './props'
@@ -41,6 +41,23 @@ export function createTransit(world: World): Transit {
   return {
     stations,
     trains: () => scene?.trains() ?? [],
+    // the shown count comes from the timetable at the displayed minute, so two views of
+    // the same minute always agree; the scene list is what the camera follows
+    trainsAt: (atMs: number) => (timetable ? activeRuns(timetable, Math.floor(atMs / 60_000) * 60_000).length : 0),
+    serviceWindow: () => {
+      if (!timetable) return null
+      let firstMin = Infinity
+      let lastMin = -Infinity
+      for (const line of timetable.lines) {
+        for (const direction of ['up', 'down'] as const) {
+          for (const m of departureMinutesFor(line, direction)) {
+            firstMin = Math.min(firstMin, m)
+            lastMin = Math.max(lastMin, m + Math.ceil(line.runSeconds / 60))
+          }
+        }
+      }
+      return firstMin === Infinity ? null : { firstMin, lastMin }
+    },
     departures: (stationId, count = 4) =>
       timetable ? nextDepartures(timetable, stationId, world.clock.now(), count).map(d => ({ line: d.lineId, to: d.to, at: d.at, load: d.load })) : [],
     plan: (from, to, at) =>

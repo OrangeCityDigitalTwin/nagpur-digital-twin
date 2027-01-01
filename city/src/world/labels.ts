@@ -5,6 +5,7 @@
 import { CanvasTexture, Group, Sprite, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three'
 import type { PerspectiveCamera, Scene } from 'three'
 import type { Spot } from '../contract'
+import { chipRects } from '../screenRects'
 
 export interface LabelsFile {
   credit: string
@@ -279,8 +280,10 @@ export function placeLabels(host: LabelHost, rows: LabelRow[]): { show(on: boole
     const tanHalf = Math.tan((cam.fov * Math.PI) / 360)
     const aspect = Math.max(0.5, cam.aspect)
     const cap = cam.aspect < 0.9 ? 18 : 40
-    // The station signs first, so a label never lands on top of one.
-    const taken = stationRects(host, cam, tanHalf, aspect)
+    // The station signs first, so a label never lands on top of one. When the station signs are
+    // active, their actually-placed rectangles (after stacking and dot replacement) are used, so a
+    // label never covers a sign that was moved away from its base position.
+    const taken = chipRects.list.length > 0 ? chipRects.list.slice() : stationRects(host, cam, tanHalf, aspect)
     for (const e of entries) e.d = cam.position.distanceTo(e.pos)
     entries.sort((a, b) => a.d - b.d)
     let shown = 0

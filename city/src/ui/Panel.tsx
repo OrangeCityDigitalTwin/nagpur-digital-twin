@@ -18,20 +18,33 @@ interface Props {
   expanded: boolean
   onExpanded(b: boolean): void
   isPhone: boolean
+  /** On phones, the row at the top of the folded sheet: the fare line that opens the panel. */
+  peek?: ReactNode
   children: ReactNode
 }
 
-export function Panel({ tab, onTab, expanded, onExpanded, isPhone, children }: Props) {
-  const dragY = useRef<number | null>(null)
+export function Panel({ tab, onTab, expanded, onExpanded, isPhone, peek, children }: Props) {
+  const dragY = useRef<{ y: number; buy: boolean; el: HTMLElement | null } | null>(null)
 
   function onPointerDown(e: React.PointerEvent): void {
-    dragY.current = e.clientY
+    const buy = (e.target as HTMLElement | null)?.closest('.ui-farebar-buy') as HTMLElement | null
+    dragY.current = { y: e.clientY, buy: !!buy, el: buy }
     ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
   }
   function onPointerUp(e: React.PointerEvent): void {
-    if (dragY.current === null) return
-    const delta = e.clientY - dragY.current
+    const d = dragY.current
     dragY.current = null
+    if (!d) return
+    const delta = e.clientY - d.y
+    // a press that started on the ticket button is a purchase, not a drag of the sheet.
+    // Pointer capture retargets pointerup to this wrapper, so the browser never clicks the
+    // button itself: the press is the click.
+    if (d.buy) {
+      if (delta < -32) onExpanded(true)
+      else if (delta > 32) onExpanded(false)
+      else d.el?.click()
+      return
+    }
     if (delta < -32) onExpanded(true)
     else if (delta > 32) onExpanded(false)
     else onExpanded(!expanded)
@@ -62,21 +75,19 @@ export function Panel({ tab, onTab, expanded, onExpanded, isPhone, children }: P
         </button>
       )}
       {isPhone && (
-        <>
-          <button
-            type="button"
-            aria-label={expanded ? 'Collapse panel' : 'Expand panel'}
-            aria-expanded={expanded}
-            onPointerDown={onPointerDown}
-            onPointerUp={onPointerUp}
-            style={{ width: '100%', display: 'flex', justifyContent: 'center', padding: '10px 0 4px', background: 'transparent', border: 'none', cursor: 'pointer', touchAction: 'none' }}
-          >
-            <span aria-hidden="true" style={{ width: 44, height: 5, borderRadius: 3, background: '#cbbfae' }} />
-          </button>
-          <div className="ui-credit-mini">
-            © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a> · simulation, not official
-          </div>
-        </>
+        <div className="ui-sheethead" onPointerDown={onPointerDown} onPointerUp={onPointerUp}>
+          {peek ?? (
+            <button
+              type="button"
+              aria-label={expanded ? 'Collapse panel' : 'Expand panel'}
+              aria-expanded={expanded}
+              className="ui-farebar-route"
+              style={{ flex: 1 }}
+            >
+              <span>Open the city panel</span>
+            </button>
+          )}
+        </div>
       )}
       <div className="ui-tabs" role="tablist" aria-label="Panel tabs" onKeyDown={onTabsKey}>
         {TABS.map((t) => (
@@ -95,6 +106,11 @@ export function Panel({ tab, onTab, expanded, onExpanded, isPhone, children }: P
           </button>
         ))}
       </div>
+      {isPhone && (
+        <div className="ui-credit-mini">
+          © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a> · simulation, not official
+        </div>
+      )}
       {(isPhone || expanded) && (
         <div id="ui-panel-body" role="tabpanel" aria-labelledby={`ui-tab-${tab}`} tabIndex={0} className="ui-scroll" style={{ flex: '0 1 auto', padding: '10px 12px 14px' }}>
           {children}
