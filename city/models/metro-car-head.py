@@ -12,7 +12,7 @@ import _lib as L
 
 L.new_scene()
 
-BODY = L.material('body', '#dfe3e9', roughness=0.3, metallic=0.25)
+BODY = L.material('body', '#e9edf2', roughness=0.3, metallic=0.25)
 GLASS = L.material('glass', '#131a24', roughness=0.15, metallic=0.45)
 DARK = L.material('dark', '#232830', roughness=0.7)
 WHEEL = L.material('wheel', '#15181d', roughness=0.5, metallic=0.3)
@@ -48,7 +48,7 @@ dark_parts.append(L.box('display', (1.8, 0.16, 0.34), (0, 6.9, 3.3), DARK))
 light_parts.append(L.box('headlight-l', (0.34, 0.16, 0.24), (-0.82, 7.02, 1.3), LIGHT, bevel_width=0.03))
 light_parts.append(L.box('headlight-r', (0.34, 0.16, 0.24), (0.82, 7.02, 1.3), LIGHT, bevel_width=0.03))
 # Line-colour band across the front, under the windscreen.
-line_parts.append(L.box('line-front', (2.5, 0.2, 0.5), (0, 7.05, 1.8), LINE, bevel_width=0.04))
+line_parts.append(L.box('line-front', (2.6, 0.3, 0.8), (0, 7.05, 1.75), LINE, bevel_width=0.04))
 
 # Four double doors per side; window and glow panes between them.
 door_ys = (-4.9, -2.0, 0.9, 3.8)
@@ -68,7 +68,8 @@ for side, s in (('l', -1), ('r', 1)):
     for i, (y, ln) in enumerate(win_ys):
         glass_parts.append(L.box(f'window-{side}{i}', (0.1, ln, 0.9), (s * 1.41, y, 2.75), GLASS))
         glow_parts.append(L.box(f'glow-{side}{i}', (0.06, ln - 0.3, 0.6), (s * 1.44, y, 2.75), GLOW))
-        line_parts.append(L.box(f'line-{side}{i}', (0.1, ln, 0.5), (s * 1.43, y, 1.8), LINE))
+    # One continuous line-colour beltline along the side, readable from far away.
+    line_parts.append(L.box(f'line-belt-{side}', (0.1, 12.2, 0.85), (s * 1.43, -0.4, 1.75), LINE))
     glass_parts.append(L.box(f'cabwin-{side}', (0.1, 1.2, 0.85), (s * 1.41, 5.2, 2.7), GLASS))
     glow_parts.append(L.box(f'glow-cab-{side}', (0.06, 0.95, 0.6), (s * 1.44, 5.2, 2.7), GLOW))
 

@@ -2,10 +2,11 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { buildPolygons, buildRibbon, buildRoads, buildTrees } from './builders'
-import { flatMaterial, makeGroundMaterial, makeWaterMaterial } from './materials'
+import { flatMaterial, makeGroundMaterial, makeRoadMaterial, makeWaterMaterial } from './materials'
+import type { RoadMaterial } from './materials'
 import type { WaterMaterial } from './materials'
 import { makeTreeMeshes, sampleAreaTrees } from './trees'
-import type { MeshPack } from './builders'
+import type { MeshPack, TreeInstances } from './builders'
 
 export interface BaseData {
   water: number[][]
@@ -43,12 +44,14 @@ export class BaseLayer {
   group = new THREE.Group()
   water: THREE.Mesh
   waterMat: WaterMaterial
+  roadMat: RoadMaterial
   parks: THREE.Mesh
   forest: THREE.Mesh
   treesMesh: THREE.Group
   roads: THREE.Mesh
   rivers: THREE.Mesh | null = null
   private extras: THREE.Mesh[] = []
+  private treeInst: TreeInstances | null = null
 
   constructor(data: BaseData, names: string[]) {
     // Ground: a large disc that fades into fog, never ending in a visible edge.
@@ -95,13 +98,18 @@ export class BaseLayer {
     this.forest.name = 'forest'
     this.group.add(this.forest)
 
-    // Trees inside parks and forests, as instanced trunk + canopy meshes.
+    // Trees inside parks and forests, as instanced trunk + canopy meshes. The whole-city
+    // mesh is re-drawn into the shadow map every frame (one bounding sphere), so the
+    // density is kept light and the trees do not cast shadows; park shade comes from
+    // the canopy colour itself.
     const treeInputs = [
-      ...sampleAreaTrees(data.park, 8123, 300, 140),
-      ...sampleAreaTrees(data.forest, 4241, 900, 60),
+      ...sampleAreaTrees(data.park, 8123, 520, 90),
+      ...sampleAreaTrees(data.forest, 4241, 1400, 40),
     ]
-    this.treesMesh = makeTreeMeshes(buildTrees(treeInputs)).group
+    this.treeInst = buildTrees(treeInputs)
+    this.treesMesh = makeTreeMeshes(this.treeInst).group
     this.treesMesh.name = 'areaTrees'
+    this.treesMesh.traverse((o) => { (o as THREE.Mesh).castShadow = false })
     this.group.add(this.treesMesh)
 
     const apron = new THREE.Mesh(geometryOf(buildPolygons(data.apron, 0.07, '#9b968c')), flatMaterial())
@@ -127,8 +135,11 @@ export class BaseLayer {
       this.extras.push(railMesh)
       this.group.add(railMesh)
     }
-    for (const line of data.runway) {
-      const m = new THREE.Mesh(geometryOf(buildRibbon(line, 0.075, '#75797d')), flatMaterial())
+    const runwayGeos: THREE.BufferGeometry[] = []
+    for (const line of data.runway) runwayGeos.push(geometryOf(buildRibbon(line, 0.075, '#75797d')))
+    const runwayMerged = mergeGeometries(runwayGeos)
+    if (runwayMerged) {
+      const m = new THREE.Mesh(runwayMerged, flatMaterial())
       m.name = 'runway'
       this.extras.push(m)
       this.group.add(m)
@@ -137,10 +148,53 @@ export class BaseLayer {
     const majorInputs = data.major.map((rec) => ({
       cls: rec[0], width: rec[1] / 10, name: names[rec[4]] ?? '', pts: decodePolyline(rec, 5),
     }))
-    this.roads = new THREE.Mesh(geometryOf(buildRoads(majorInputs, true, true)), flatMaterial())
+    // Lane marks are left off the big roads: they are sub-pixel from every camera
+    // distance and are nearly three quarters of the road triangles. Nearby tiles draw
+    // their own marks up close.
+    this.roadMat = makeRoadMaterial()
+    this.roads = new THREE.Mesh(geometryOf(buildRoads(majorInputs, true, false)), this.roadMat.material)
     this.roads.name = 'majorRoads'
     this.group.add(this.roads)
   }
+
+  /** Drops tree instances beyond radius from the camera: far trees are a speck in
+      the fog, and their triangles cost more of the frame than they show. */
+  cullTrees(center: { x: number; z: number }, radius: number): void {
+    const inst = this.treeInst
+    if (inst === null) return
+    const trunk = this.treesMesh.children[0] as THREE.InstancedMesh
+    const canopy = this.treesMesh.children[1] as THREE.InstancedMesh
+    const r2 = radius * radius
+    const m = new THREE.Matrix4()
+    const pos = new THREE.Vector3()
+    const quat = new THREE.Quaternion()
+    const scl = new THREE.Vector3()
+    const axis = new THREE.Vector3(0, 1, 0)
+    const color = new THREE.Color()
+    let n = 0
+    for (let i = 0; i < inst.count; i++) {
+      const dx = inst.px[i] - center.x
+      const dz = inst.pz[i] - center.z
+      if (dx * dx + dz * dz > r2) continue
+      pos.set(inst.px[i], 0, inst.pz[i])
+      quat.setFromAxisAngle(axis, inst.ry[i])
+      scl.setScalar(inst.sc[i])
+      m.compose(pos, quat, scl)
+      trunk.setMatrixAt(n, m)
+      canopy.setMatrixAt(n, m)
+      color.setRGB(inst.col[i * 3], inst.col[i * 3 + 1], inst.col[i * 3 + 2])
+      canopy.setColorAt(n, color)
+      n++
+    }
+    trunk.count = n
+    canopy.count = n
+    trunk.instanceMatrix.needsUpdate = true
+    canopy.instanceMatrix.needsUpdate = true
+    if (canopy.instanceColor) canopy.instanceColor.needsUpdate = true
+  }
+
+  /** Night dims the bright kerb and footpath colours so roads read dark. */
+  setNight(n: number): void { this.roadMat.setNight(n) }
 
   dispose(): void {
     this.group.traverse((o) => {
@@ -148,6 +202,7 @@ export class BaseLayer {
       if (m.isMesh) m.geometry.dispose()
     })
     this.waterMat.material.dispose()
+    this.roadMat.material.dispose()
     this.group.removeFromParent()
   }
 }

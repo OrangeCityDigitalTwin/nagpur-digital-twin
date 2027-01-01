@@ -37,7 +37,13 @@ export class CameraRig {
   private pinchDist = 0
   private flight: Flight | null = null
   private introEndDist = 185
-  private introEndPolar = 1.26
+  private introEndPolar = 1.22
+  private introEndAz = 2.62
+  private introStartDist = 300
+  private introStartPolar = 0.95
+  private introStartAz = 2.2
+  private introSeconds = 2.6
+  private introTarget = new THREE.Vector3(29, 0, 13)
   private intro = true
   private introT = 0
   private tourTimer = 0
@@ -57,15 +63,28 @@ export class CameraRig {
     dom.addEventListener('contextmenu', this.onContextMenu)
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
-    // Intro flight: start high and far, settle into a low tilted view of the Sitabuldi
-    // viaduct with the city beyond, within 2 s. On a portrait phone the flight ends a
-    // little closer and tilted further down, so the first view is city instead of sky.
+    // Opening framing: the Sitabuldi viaduct and station in the middle, a train on the
+    // track, coloured houses and the park beyond, the skyline in the fog. On a portrait
+    // phone the target sits a few steps north of the station, so the station lands in
+    // the upper half and the street-level city fills the lower half. With reduced
+    // motion the glide is skipped and the first frame is the settled view.
+    const portrait = camera.aspect < 0.85
+    this.introEndDist = portrait ? 165 : 185
+    this.introEndPolar = portrait ? 1.18 : 1.22
+    this.introEndAz = portrait ? 2.75 : 2.62
+    this.introTarget.set(portrait ? 43 : 29, 0, portrait ? -21 : 13)
+    this.intro = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
     this.introT = 0
-    this.introEndDist = camera.aspect < 0.85 ? 150 : 185
-    this.introEndPolar = camera.aspect < 0.85 ? 1.14 : 1.26
-    this.distance = 340
-    this.polar = 0.8
-    this.azimuth = 1.5
+    this.target.copy(this.introTarget)
+    if (!this.intro) {
+      this.distance = this.introEndDist
+      this.polar = this.introEndPolar
+      this.azimuth = this.introEndAz
+    } else {
+      this.distance = this.introStartDist
+      this.polar = this.introStartPolar
+      this.azimuth = this.introStartAz
+    }
     this.applyOrbit()
   }
 
@@ -176,7 +195,13 @@ export class CameraRig {
       this.camera.getWorldDirection(dir)
       this.yaw = Math.atan2(-dir.x, -dir.z)
       this.pitch = Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1))
-      if (m === 'walk') this.flyPos.y = EYE
+      if (m === 'walk') {
+        // Walk starts where the view is aimed, at eye level: copying the camera position
+        // drops a far, high intro or URL-start camera into a blank field.
+        this.flyPos.set(this.target.x, EYE, this.target.z)
+        this.yaw = this.azimuth
+        this.pitch = -0.05
+      }
     }
     if (m === 'tour' && this.tourStops.length > 0) {
       this.tourTimer = 0
@@ -218,11 +243,11 @@ export class CameraRig {
     if (this.disposed) return
     if (this.intro) {
       this.introT += dt
-      const t = Math.min(1, this.introT / 1.8)
+      const t = Math.min(1, this.introT / this.introSeconds)
       const e = 1 - Math.pow(1 - t, 3)
-      this.distance = THREE.MathUtils.lerp(340, this.introEndDist, e)
-      this.polar = THREE.MathUtils.lerp(0.8, this.introEndPolar, e)
-      this.azimuth = THREE.MathUtils.lerp(1.5, 0.85, e)
+      this.distance = THREE.MathUtils.lerp(this.introStartDist, this.introEndDist, e)
+      this.polar = THREE.MathUtils.lerp(this.introStartPolar, this.introEndPolar, e)
+      this.azimuth = THREE.MathUtils.lerp(this.introStartAz, this.introEndAz, e)
       this.applyOrbit()
       if (t >= 1) this.intro = false
       return

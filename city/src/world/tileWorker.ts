@@ -15,6 +15,7 @@ let baseUrl = ''
 let names: string[] = ['']
 let rings: [number, number][][] = []
 let lines: { width: number; pts: [number, number][] }[] = []
+let parkBoxes: { minX: number; minZ: number; maxX: number; maxZ: number; poly: [number, number][] }[] = []
 
 function decodePolygon(ring: number[]): [number, number][] {
   const pts: [number, number][] = []
@@ -73,15 +74,52 @@ function blocked(x: number, z: number): boolean {
   return nearLines(x, z, 4)
 }
 
+/** Park and forest polygons with bounding boxes, so buildings near green space can be flagged. */
+function initParks(rawRings: number[][]): void {
+  parkBoxes = []
+  for (const ring of rawRings) {
+    const poly = decodePolygon(ring)
+    if (poly.length < 3) continue
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity
+    for (const p of poly) {
+      if (p[0] < minX) minX = p[0]
+      if (p[0] > maxX) maxX = p[0]
+      if (p[1] < minZ) minZ = p[1]
+      if (p[1] > maxZ) maxZ = p[1]
+    }
+    parkBoxes.push({ minX, minZ, maxX, maxZ, poly })
+  }
+}
+
+/** True when a point sits inside or within `margin` metres of a park or forest. */
+function nearPark(x: number, z: number, margin: number): boolean {
+  const m2 = margin * margin
+  for (const box of parkBoxes) {
+    if (x < box.minX - margin || x > box.maxX + margin || z < box.minZ - margin || z > box.maxZ + margin) continue
+    if (pointInPoly(x, z, box.poly)) return true
+    const poly = box.poly
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length]
+      const dx = b[0] - a[0], dz = b[1] - a[1]
+      const len2 = dx * dx + dz * dz
+      let t = len2 > 0 ? ((x - a[0]) * dx + (z - a[1]) * dz) / len2 : 0
+      t = Math.max(0, Math.min(1, t))
+      const px = a[0] + dx * t - x, pz = a[1] + dz * t - z
+      if (px * px + pz * pz < m2) return true
+    }
+  }
+  return false
+}
+
 /** Lines residential and secondary streets with street trees so the city reads green. */
 function generateTrees(roads: RoadInput[], seed: number): TreeInput[] {
   const trees: TreeInput[] = []
   const rnd = mulberry(seed)
   for (const road of roads) {
     if (road.pts.length < 2) continue
-    const spacing = road.cls >= 3 ? 9 : 14
+    const spacing = road.cls >= 3 ? 11 : 16
     const off = road.width / 2 + 2.2
-    for (let i = 0; i + 1 < road.pts.length && trees.length < 380; i++) {
+    for (let i = 0; i + 1 < road.pts.length && trees.length < 240; i++) {
       const p = road.pts[i], q = road.pts[i + 1]
       const dx = q[0] - p[0], dz = q[1] - p[1]
       const len = Math.hypot(dx, dz)
@@ -89,7 +127,7 @@ function generateTrees(roads: RoadInput[], seed: number): TreeInput[] {
       const ux = dx / len, uz = dz / len
       const nx = -uz, nz = ux
       let t = 6 + rnd() * 6
-      while (t + 4 < len && trees.length < 380) {
+      while (t + 4 < len && trees.length < 240) {
         for (const side of [1, -1]) {
           const cx = p[0] + ux * t + nx * side * off
           const cz = p[1] + uz * t + nz * side * off
@@ -119,7 +157,10 @@ function decodeTile(data: { b: number[][]; r: number[][]; t: number[][] }, col: 
       z += rec[i + 1] / 10
       pts.push([x, z])
     }
-    buildings.push({ pts, h: rec[0] / 10, kind: rec[1], known: rec[2] === 1, simulated: false, seed: rnd() })
+    let cx = 0, cz = 0
+    for (const p of pts) { cx += p[0]; cz += p[1] }
+    cx /= pts.length; cz /= pts.length
+    buildings.push({ pts, h: rec[0] / 10, kind: rec[1], known: rec[2] === 1, simulated: false, seed: rnd(), garden: detail !== 'block' && nearPark(cx, cz, 42) })
   }
   for (const rec of data.r) {
     const pts: [number, number][] = []
@@ -173,6 +214,7 @@ ctx.onmessage = (event: { data: WorkerIn }) => {
     names = msg.names
     rings = msg.rings.map(decodePolygon)
     lines = msg.lines.map(decodeLine)
+    initParks(msg.parks ?? [])
     return
   }
   void handleTile(msg)

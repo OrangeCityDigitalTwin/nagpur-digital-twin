@@ -38,16 +38,24 @@ function suggestionList(stations: StationInfo[], places: RawPlace[], q: string):
   const query = q.trim().toLowerCase()
   if (!query) return []
   const out: { label: string; value: string }[] = []
+  // a station on two lines appears twice in the list: keep one row per name
+  const seen = new Set<string>()
+  const add = (label: string, value: string): void => {
+    const key = value.toLowerCase()
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push({ label, value })
+  }
   for (const st of stations) {
     if (st.name.toLowerCase().includes(query) || st.nameMr.toLowerCase().includes(query)) {
-      out.push({ label: `${st.name} · ${st.nameMr || 'station'}`, value: st.name })
+      add(`${st.name} · ${st.nameMr || 'station'}`, st.name)
     }
     if (out.length >= 6) break
   }
   for (const pl of places) {
     if (out.length >= 9) break
     if (pl.name.toLowerCase().includes(query) || pl.mr.toLowerCase().includes(query)) {
-      out.push({ label: `${pl.name} · ${pl.mr || pl.type}`, value: pl.name })
+      add(`${pl.name} · ${pl.mr || pl.type}`, pl.name)
     }
   }
   return out
@@ -170,7 +178,10 @@ export function TripPlanner(p: Props) {
                 </span>
                 <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
                   <button type="button" className="ui-btn" style={{ padding: '4px 10px', fontSize: 12.5 }} onClick={() => p.onSee(trip)}>See the trip</button>
-                  <button type="button" className="ui-btn" style={{ padding: '4px 10px', fontSize: 12.5 }} onClick={() => p.onBuy(trip)}>Get a ticket</button>
+                  {/* a walk needs no ticket */}
+                  {trip.legs.length > 0 && (
+                    <button type="button" className="ui-btn" style={{ padding: '4px 10px', fontSize: 12.5 }} onClick={() => p.onBuy(trip)}>Get a ticket</button>
+                  )}
                 </span>
               </div>
             </div>
@@ -195,6 +206,7 @@ function Field({ label, value, pick, suggestions, pickTarget, onValue, onPick }:
   return (
     <div>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <span className="ui-muted" style={{ width: 34, fontSize: 12.5, flex: 'none' }} aria-hidden="true">{label}</span>
         <input
           className="ui-input"
           style={{ flex: 1 }}

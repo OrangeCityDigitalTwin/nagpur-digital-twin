@@ -1,6 +1,9 @@
-/* The references page: small on purpose, printable, no 3D and no outside fonts. */
+/* The references page: small on purpose, printable, no 3D and no outside fonts.
+   Every rule is scoped under .wrap: the build puts this file in the same CSS bundle
+   the app loads, and bare selectors here (a, section, h2, .src-mark) used to colour
+   anchors across the whole app, including the night view where they became unreadable. */
 
-:root {
+.wrap {
   --ink: #241a12;
   --ink-soft: #4d443c;
   --ink-faint: #6b625a;
@@ -10,10 +13,26 @@
   --peel: linear-gradient(180deg, #fff3e4, #ffd9ae);
   --deep: linear-gradient(135deg, #ff7a18, #c2410c);
   --accent-text: #9a3412;
+
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 20px 16px 48px;
+  min-height: 100vh;
+  box-sizing: border-box;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Devanagari", sans-serif;
+  color: var(--ink);
+  background: var(--peel);
+  -webkit-font-smoothing: antialiased;
 }
 
+/* the references page is a standalone entry without Tailwind: keep its own margin reset.
+   (the app already resets margins in its preflight, so this duplicate is harmless) */
+html, body { margin: 0; }
+
+.wrap * { box-sizing: border-box; }
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  .wrap {
     --ink: #f6e9db;
     --ink-soft: #e8d5c2;
     --ink-faint: #cbb4a0;
@@ -25,60 +44,50 @@
   }
 }
 
-* { box-sizing: border-box; }
-html, body { margin: 0; }
-body {
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Devanagari", sans-serif;
-  color: var(--ink);
-  background: var(--peel);
-  -webkit-font-smoothing: antialiased;
-}
-.wrap { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; }
+.wrap header.page { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.wrap header.page img { width: 44px; height: 44px; flex: none; }
+.wrap header.page h1 { font-size: 20px; margin: 0; }
+.wrap header.page p { margin: 2px 0 0; font-size: 13px; color: var(--ink-soft); }
 
-header.page { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
-header.page img { width: 44px; height: 44px; flex: none; }
-header.page h1 { font-size: 20px; margin: 0; }
-header.page p { margin: 2px 0 0; font-size: 13px; color: var(--ink-soft); }
-
-a { color: var(--accent-text); }
-.back {
+.wrap a { color: var(--accent-text); }
+.wrap .back {
   display: inline-flex; align-items: center; gap: 6px; margin-bottom: 14px;
   padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: 10px;
   background: var(--surface); color: var(--ink); text-decoration: none; font-size: 13.5px;
 }
-.back:hover { background: #f6e3d4; }
+.wrap .back:hover { background: #f6e3d4; }
 
-section { margin: 0 0 22px; }
-h2 { font-size: 15px; margin: 0 0 8px; }
-.disclaimer {
+.wrap section { margin: 0 0 22px; }
+.wrap h2 { font-size: 15px; margin: 0 0 8px; }
+.wrap .disclaimer {
   border: 1px solid var(--border-strong); border-radius: 12px; padding: 12px 14px;
   background: var(--surface); font-size: 13.5px; line-height: 1.6;
 }
-.disclaimer strong { color: var(--accent-text); }
+.wrap .disclaimer strong { color: var(--accent-text); }
 
-.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; font-size: 13px; line-height: 1.55; }
-.cols ul { margin: 4px 0 0; padding-left: 18px; }
+.wrap .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; font-size: 13px; line-height: 1.55; }
+.wrap .cols ul { margin: 4px 0 0; padding-left: 18px; }
 
-ol.refs { margin: 0; padding-left: 18px; }
-ol.refs > li { margin: 0 0 14px; font-size: 13px; line-height: 1.55; }
-ol.refs .title { font-weight: 700; font-size: 13.5px; }
-ol.refs .meta { color: var(--ink-soft); }
-ol.refs .meta span + span::before { content: " · "; }
+.wrap ol.refs { margin: 0; padding-left: 18px; }
+.wrap ol.refs > li { margin: 0 0 14px; font-size: 13px; line-height: 1.55; }
+.wrap ol.refs .title { font-weight: 700; font-size: 13.5px; }
+.wrap ol.refs .meta { color: var(--ink-soft); }
+.wrap ol.refs .meta span + span::before { content: " · "; }
 
-table.facts { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-table.facts th, table.facts td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
-table.facts th { background: var(--surface); font-weight: 700; }
-table.facts td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.src-mark { font-size: 11.5px; color: var(--accent-text); text-decoration: none; border-bottom: 1px dotted currentColor; white-space: nowrap; }
+.wrap table.facts { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.wrap table.facts th, .wrap table.facts td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+.wrap table.facts th { background: var(--surface); font-weight: 700; }
+.wrap table.facts td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wrap .src-mark { font-size: 11.5px; color: var(--accent-text); text-decoration: none; border-bottom: 1px dotted currentColor; white-space: nowrap; }
 
-footer.page { font-size: 12.5px; color: var(--ink-faint); border-top: 1px solid var(--border); padding-top: 12px; }
+.wrap footer.page { font-size: 12.5px; color: var(--ink-faint); border-top: 1px solid var(--border); padding-top: 12px; }
 
-@media (max-width: 560px) { .cols { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .wrap .cols { grid-template-columns: 1fr; } }
 
 @media print {
-  body { background: #fff; color: #000; }
-  .back { display: none; }
-  .disclaimer, table.facts th { background: #fff; }
-  a { color: #000; text-decoration: none; }
-  section { break-inside: avoid-page; }
+  .wrap { background: #fff; color: #000; }
+  .wrap .back { display: none; }
+  .wrap .disclaimer, .wrap table.facts th { background: #fff; }
+  .wrap a { color: #000; text-decoration: none; }
+  .wrap section { break-inside: avoid-page; }
 }

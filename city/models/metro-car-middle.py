@@ -8,7 +8,7 @@ import _lib as L
 
 L.new_scene()
 
-BODY = L.material('body', '#dfe3e9', roughness=0.3, metallic=0.25)
+BODY = L.material('body', '#e9edf2', roughness=0.3, metallic=0.25)
 GLASS = L.material('glass', '#131a24', roughness=0.15, metallic=0.45)
 DARK = L.material('dark', '#232830', roughness=0.7)
 WHEEL = L.material('wheel', '#15181d', roughness=0.5, metallic=0.3)
@@ -54,7 +54,8 @@ for side, s in (('l', -1), ('r', 1)):
     for i, (y, ln) in enumerate(win_ys):
         glass_parts.append(L.box(f'window-{side}{i}', (0.1, ln, 0.9), (s * 1.41, y, 2.75), GLASS))
         glow_parts.append(L.box(f'glow-{side}{i}', (0.06, ln - 0.3, 0.6), (s * 1.44, y, 2.75), GLOW))
-        line_parts.append(L.box(f'line-{side}{i}', (0.1, ln, 0.5), (s * 1.43, y, 1.8), LINE))
+    # One continuous line-colour beltline along the side, readable from far away.
+    line_parts.append(L.box(f'line-belt-{side}', (0.1, 13.0, 0.85), (s * 1.43, 0, 1.75), LINE))
 
 # Skirt, bogies and wheels.
 dark_parts.append(L.box('skirt', (2.62, 12.3, 0.5), (0, -0.2, 0.85), DARK, bevel_width=0.12))

@@ -13,9 +13,13 @@ import _lib as L
 CONCRETE = L.material('concrete', '#d5ccbb', roughness=0.85)
 STEEL = L.material('steel', '#8f979e', roughness=0.45, metallic=0.6)
 GLASS = L.material('glass', '#27333d', roughness=0.15, metallic=0.4)
+# The real station roofs are white with a line-colour band; the scene tints eave/fascia.
+ROOF_WHITE = L.material('roof-white', '#f2efe7', roughness=0.55)
+# Clear balustrade glass along the platform edges.
+BALUSTRADE = L.material('balustrade', '#bcd6de', roughness=0.1, metallic=0.2)
 DARK = L.material('dark', '#47505a', roughness=0.7)
 LIGHT = L.material('light', '#fff3d6', roughness=0.3, emission=2.0)
-SAFETY = L.material('safety', '#e8c338', roughness=0.6)
+SAFETY = L.material('safety', '#f2c53d', roughness=0.6)
 
 
 def curved_roof(name, span, height, thick, length, loc, mat, segments=18):
@@ -62,16 +66,24 @@ def drop_to_platform_level(obj):
 # Two platforms, one per side of the track, top surface at z=0.
 L.box('platform-l', (4.4, 46, 1.2), (-4.6, 0, -0.6), CONCRETE, bevel_width=0.12)
 L.box('platform-r', (4.4, 46, 1.2), (4.6, 0, -0.6), CONCRETE, bevel_width=0.12)
-# Tactile safety strips along the inner platform edges.
-L.box('safety-l', (0.4, 45.5, 0.06), (-2.6, 0, 0.03), SAFETY)
-L.box('safety-r', (0.4, 45.5, 0.06), (2.6, 0, 0.03), SAFETY)
+# Tactile safety strips along the inner platform edges: wider and brighter yellow,
+# plus a yellow line on the platform face so the edge reads from the track.
+L.box('safety-l', (0.5, 45.5, 0.06), (-2.6, 0, 0.03), SAFETY)
+L.box('safety-r', (0.5, 45.5, 0.06), (2.6, 0, 0.03), SAFETY)
+L.box('edgeline-l', (0.08, 45.5, 0.5), (-2.36, 0, -0.3), SAFETY)
+L.box('edgeline-r', (0.08, 45.5, 0.5), (2.36, 0, -0.3), SAFETY)
+# Glass balustrades with a steel handrail along both platform edges.
+L.box('balustrade-l', (0.1, 45.5, 1.05), (-2.45, 0, 0.6), BALUSTRADE)
+L.box('balustrade-r', (0.1, 45.5, 1.05), (2.45, 0, 0.6), BALUSTRADE)
+L.box('handrail-l', (0.14, 45.5, 0.08), (-2.45, 0, 1.16), STEEL)
+L.box('handrail-r', (0.14, 45.5, 0.08), (2.45, 0, 1.16), STEEL)
 # Platform walls hang 12 m below the deck, scaled by the scene down to the street.
 for side, sx in (('l', -4.6), ('r', 4.6)):
     drop_to_platform_level(L.box(f'towers-wall-{side}', (4.0, 45.5, 11.96), (sx, 0, -6.02), CONCRETE))
 # Curved roof over both platforms, springing at z=3.2, plus columns at the platform edges.
 SPRING = 3.2
 ROOF_H = 3.2
-curved_roof('roof', 17.5, ROOF_H, 0.7, 44, (0, 0, SPRING), CONCRETE)
+curved_roof('roof', 17.5, ROOF_H, 0.7, 44, (0, 0, SPRING), ROOF_WHITE)
 # Roof underside at the column line x=+-6.6: spring + height * sin(a), cos(a) = 6.6/8.75.
 col_z = SPRING + ROOF_H * math.sqrt(1 - (6.6 / 8.75) ** 2)
 for i, y in enumerate((-14, -4.5, 4.5, 14)):
@@ -85,6 +97,10 @@ for i, y in enumerate((21.5, -21.5)):
     # z-fight into black patches in renders.
     L.box(f'concourse-{i}', (17.5, 5, 0.8), (0, y, -0.42), CONCRETE, bevel_width=0.1)
     L.box(f'fascia-{i}', (17.6, 0.5, 0.9), (0, y + (2.6 if y > 0 else -2.6), 3.4), DARK, bevel_width=0.06)
+    # Glass entrance screen under the fascia, with a lit sign band above it.
+    fy = y + (2.6 if y > 0 else -2.6)
+    L.box(f'glasswall-{i}', (16.5, 0.2, 2.3), (0, fy, 1.5), GLASS)
+    L.box(f'signglow-{i}', (16.5, 0.3, 0.55), (0, fy + (0.2 if y > 0 else -0.2), 2.5), LIGHT)
     drop_to_platform_level(L.box(f'towers-sup-{i}', (17.6, 4.6, 11.96), (0, y, -6.02), CONCRETE))
 # Stair towers at both ends: open stairwells (roof slab, outer and back walls, visible
 # steps) scaled by the scene down to street level, plus a street door on each back wall.
@@ -99,6 +115,10 @@ for i, y in enumerate((27.5, -27.5)):
             parts.append(L.box(f'tower-{i}-{side}-step-{step}', (3.6, 0.9, 0.9), (sx, s * (24.5 + step * 0.6), -0.55 - step * 0.97), CONCRETE, bevel_width=0.04))
         drop_to_platform_level(L.join(f'towers-{i}-{side}', parts))
         L.box(f'towers-{i}-{side}-door', (2.4, 0.3, 2.6), (sx, s * 32.0, -10.6), DARK)
+        # Glass lift shaft beside the stair tower, with its own street-level door.
+        lift_x = sx + (5.0 if sx > 0 else -5.0)
+        drop_to_platform_level(L.box(f'towers-{i}-{side}-lift', (3.0, 3.2, 11.96), (lift_x, y, -6.02), GLASS))
+        L.box(f'towers-{i}-{side}-lift-door', (2.0, 0.3, 2.4), (lift_x, s * 29.3, -10.6), DARK)
 # Eave band around the roof edge.
 L.box('eave-l', (0.3, 44, 0.6), (-8.75, 0, 3.2), DARK)
 L.box('eave-r', (0.3, 44, 0.6), (8.75, 0, 3.2), DARK)

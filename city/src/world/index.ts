@@ -1,6 +1,6 @@
 /** createWorld: renderer, sky, lights, tiles, lamps, weather, camera rig, picking, quality and the frame loop. */
 import * as THREE from 'three'
-import type { Layer, LoadProgress, Picked, Quality, Spot, ViewMode, Weather, World } from '../contract'
+import type { Layer, LoadProgress, Picked, PlaceHit, Quality, Spot, ViewMode, Weather, World } from '../contract'
 import { fetchJson } from '../net'
 import { BaseLayer } from './base'
 import type { BaseData } from './base'
@@ -13,8 +13,8 @@ import { TileManager } from './tiles'
 import type { TileEntry } from './tiles'
 import { disposeTreeKit } from './trees'
 import { WeatherFx } from './weather'
-import { placeLabels } from './labels'
-import type { LabelItem } from './labels'
+import { mergeDuplicateNames, parseLabels, placeLabels } from './labels'
+import type { LabelRow, LabelsFile } from './labels'
 
 interface IndexData {
   origin: { lat: number; lon: number }
@@ -26,6 +26,10 @@ interface PlacesData {
   landmarks: [string, string, number, number, string][]
   places?: [string, string, number, number, string][]
   buildings?: [string, number, number, number, number][]
+}
+
+interface MetroFile {
+  lines: { stations: { x: number; z: number }[] }[]
 }
 
 const KIND_LABELS = ['House', 'Flats', 'Commercial', 'Civic', 'Industrial', 'Religious', 'Station', 'Roof']
@@ -86,8 +90,9 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   let kinds = KIND_LABELS
   let base: BaseLayer | null = null
   let lamps: Lamps | null = null
-  let landmarkMesh: THREE.InstancedMesh | null = null
   let labels: { show(on: boolean): void; remove(): void } | null = null
+  let labelRows: LabelRow[] = []
+  let stationSpots: Spot[] = []
   const landmarkGroup = new THREE.Group()
   landmarkGroup.name = 'landmark-models'
   scene.add(landmarkGroup)
@@ -181,8 +186,24 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     for (const entry of tiles.entriesList()) {
       objects.push(entry.buildings, entry.roads)
     }
-    if (landmarkMesh) objects.push(landmarkMesh)
     const hits = raycaster.intersectObjects(objects, false)
+    // Landmark picking by math: a ray-sphere test, so no hidden marker mesh is drawn.
+    let lmPick: Picked | undefined
+    let lmDist = Infinity
+    const lmSphere = new THREE.Sphere()
+    const lmPoint = new THREE.Vector3()
+    for (let i = 0; i < landmarkData.length; i++) {
+      const lm = landmarkData[i]
+      lmSphere.center.set(lm[2], 8, lm[3])
+      lmSphere.radius = 9
+      if (raycaster.ray.intersectSphere(lmSphere, lmPoint)) {
+        const d = lmPoint.distanceTo(raycaster.ray.origin)
+        if (d < lmDist) {
+          lmDist = d
+          lmPick = { kind: 'landmark', id: `landmark:${i}`, title: lm[0], lines: [lm[4], lm[1] || ''], at: { x: lm[2], z: lm[3] } }
+        }
+      }
+    }
     for (const hit of hits) {
       let picked: Picked | undefined
       const entry = hit.object.userData.tile as TileEntry | undefined
@@ -209,24 +230,16 @@ export function createWorld(canvas: HTMLCanvasElement): World {
           }
         }
       }
-      if (!picked && landmarkMesh && hit.object === landmarkMesh && hit.instanceId !== undefined) {
-        const lm = landmarkData[hit.instanceId]
-        if (lm) {
-          picked = {
-            kind: 'landmark',
-            id: `landmark:${hit.instanceId}`,
-            title: lm[0],
-            lines: [lm[4], lm[1] || ''],
-            at: { x: lm[2], z: lm[3] },
-          }
-        }
-      }
       for (const fn of pickFns) {
         const r = fn(hit.object, hit.instanceId, { x: hit.point.x, z: hit.point.z })
         if (r) { picked = r; break }
       }
-      if (picked) { for (const fn of pickListeners) fn(picked); return }
+      if (picked) {
+        if (lmPick && lmDist < hit.distance) { for (const fn of pickListeners) fn(lmPick); return }
+        for (const fn of pickListeners) fn(picked); return
+      }
     }
+    if (lmPick) { for (const fn of pickListeners) fn(lmPick); return }
     for (const fn of pickListeners) fn(undefined)
   }
 
@@ -271,11 +284,13 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   const emptyBase: BaseData = { water: [], park: [], forest: [], river: [], rail: [], runway: [], apron: [], major: [] }
 
   const loadData = async (): Promise<void> => {
-    const [index, places, names, baseData] = await Promise.all([
+    const [index, places, names, baseData, labelsFile, metroFile] = await Promise.all([
       getJson<IndexData>('index.json'),
       getJson<PlacesData>('places.json'),
       getJson<string[]>('names.json'),
       getJson<BaseData>('base.json'),
+      getJson<LabelsFile>('labels.json'),
+      getJson<MetroFile>('metro.json'),
     ])
     if (index) { lat = index.origin.lat; lon = index.origin.lon; kinds = index.kinds }
     placeList = places?.places ?? []
@@ -284,6 +299,104 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     lamps = new Lamps((baseData?.major ?? []).map((rec) => ({ cls: rec[0], width: rec[1] / 10, pts: decodeRoad(rec).pts })))
     scene.add(lamps.group)
     ;(window as unknown as Record<string, unknown>).__city = {
+      stats: () => ({ fps: quality.fpsNow, triangles: renderer.info.render.triangles, calls: renderer.info.render.calls, buildings: tiles.buildingCount, tiles: tiles.entriesList().length }),
+      breakdown: () => {
+        const out: Record<string, { tris: number; calls: number }> = {}
+        scene.traverse((o) => {
+          if ((o as THREE.Sprite).isSprite) {
+            const e = out['sprites'] ?? (out['sprites'] = { tris: 0, calls: 0 })
+            e.calls += 1
+            return
+          }
+          const m = o as THREE.Mesh
+          if (!(m as THREE.Mesh).isMesh || !m.visible || !m.geometry) return
+          const g = m.geometry as THREE.BufferGeometry
+          const tris = ((g.index ? g.index.count : (g.getAttribute('position')?.count ?? 0)) / 3) * (m instanceof THREE.InstancedMesh ? m.count : 1)
+          const key = m.name || (m.parent && m.parent.name) || 'unnamed'
+          const e = out[key] ?? (out[key] = { tris: 0, calls: 0 })
+          e.tris += tris
+          e.calls += 1
+        })
+        return out
+      },
+      tree: () => {
+        const out: { path: string; tris: number; calls: number; inst: number }[] = []
+        const walk = (o: THREE.Object3D, path: string): void => {
+          const m = o as THREE.Mesh
+          if (m.isMesh && m.visible) {
+            const g = m.geometry as THREE.BufferGeometry
+            const per = (g.index ? g.index.count : (g.getAttribute('position')?.count ?? 0)) / 3
+            const inst = m instanceof THREE.InstancedMesh ? m.count : 1
+            out.push({ path, tris: per * inst, calls: 1, inst })
+          }
+          for (const c of o.children) walk(c, `${path}/${c.name || c.type}`)
+        }
+        for (const c of scene.children) walk(c, c.name || c.type)
+        return out
+      },
+      probe: () => {
+        const out: { name: string; calls: number; tris: number }[] = []
+        const children = [...scene.children]
+        const saved = children.map((c) => c.visible)
+        const names = children.map((c, i) => `${i}:${c.name || c.type}`)
+        for (let i = 0; i < children.length; i++) {
+          for (let j = 0; j < children.length; j++) children[j].visible = j === i ? saved[j] : false
+          renderer.render(scene, camera)
+          out.push({ name: names[i], calls: renderer.info.render.calls, tris: renderer.info.render.triangles })
+        }
+        for (let j = 0; j < children.length; j++) children[j].visible = saved[j]
+        renderer.render(scene, camera)
+        return out
+      },
+      kids: (idx?: number) => {
+        const out: { i: number; name: string; type: string; tris: number; meshes: number; visible: boolean; parts?: { name: string; tris: number; mat: string; shadow: string }[] }[] = []
+        scene.children.forEach((c, i) => {
+          let tris = 0
+          let meshes = 0
+          const parts: { name: string; tris: number; mat: string; shadow: string }[] = []
+          c.traverse((o) => {
+            const m = o as THREE.Mesh
+            if (!m.isMesh || !m.visible || !m.geometry) return
+            meshes += 1
+            const g = m.geometry as THREE.BufferGeometry
+            const t = ((g.index ? g.index.count : (g.getAttribute('position')?.count ?? 0)) / 3) * (m instanceof THREE.InstancedMesh ? m.count : 1)
+            tris += t
+            const mat = (m.material as THREE.Material) ?? undefined
+            parts.push({ name: m.name || m.parent?.name || m.type, tris: t, mat: mat ? mat.type : '?', shadow: m.castShadow ? 'cast' : '' })
+          })
+          const row = { i, name: c.name || c.type, type: c.type, tris, meshes, visible: c.visible }
+          if (idx === undefined || idx === i) out.push({ ...row, parts })
+          else out.push(row)
+        })
+        return out
+      },
+      pick: (px: number, py: number) => {
+        const rect = canvas.getBoundingClientRect()
+        const rc = new THREE.Raycaster()
+        rc.setFromCamera(new THREE.Vector2((px / rect.width) * 2 - 1, -(py / rect.height) * 2 + 1), camera)
+        return rc.intersectObjects(scene.children, true).slice(0, 4).map((h) => {
+          const o = h.object as THREE.Mesh
+          const mat = o.material as THREE.Material & { emissive?: THREE.Color; color?: THREE.Color }
+          return {
+            name: o.name || o.parent?.name || o.type,
+            mat: mat?.type,
+            color: mat && 'color' in mat && mat.color ? mat.color.getHexString() : '',
+            emissive: mat && 'emissive' in mat && mat.emissive ? mat.emissive.getHexString() : '',
+          }
+        })
+      },
+      instanceCounts: () => {
+        const out: Record<string, { count: number; tris: number }> = {}
+        scene.traverse((o) => {
+          const m = o as THREE.InstancedMesh
+          if (!m.isInstancedMesh || !m.visible) return
+          const g = m.geometry as THREE.BufferGeometry
+          const tris = ((g.index ? g.index.count : (g.getAttribute('position')?.count ?? 0)) / 3)
+          const key = m.name || m.parent?.name || 'unnamed'
+          out[key] = { count: m.count, tris }
+        })
+        return out
+      },
       lamps: () => lamps?.info() ?? null,
       points: () => renderer.info.render.points,
       perf: () => ({ firstFrameMs, firstTileMs }),
@@ -318,17 +431,6 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       },
     }
     landmarkData = places?.landmarks ?? []
-    const markerGeo = new THREE.SphereGeometry(7, 6, 5)
-    const markerMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
-    landmarkMesh = new THREE.InstancedMesh(markerGeo, markerMat, Math.max(1, landmarkData.length))
-    const m = new THREE.Matrix4()
-    landmarkData.forEach((lm, i) => {
-      m.makeTranslation(lm[2], 8, lm[3])
-      landmarkMesh!.setMatrixAt(i, m)
-    })
-    landmarkMesh.instanceMatrix.needsUpdate = true
-    landmarkMesh.name = 'landmarks'
-    scene.add(landmarkMesh)
     // Place the Blender models at their landmark spots, front facing the city centre.
     const findSpot = (name: string): { x: number; z: number } | undefined => {
       const lm = landmarkData.find((l) => l[0] === name)
@@ -343,28 +445,9 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       // Models load only when the camera comes near, after the houses around them.
       pendingModels.push({ spot, file, tried: false })
     }
-    // Tidy names for landmarks, areas, main roads and lakes, from OpenStreetMap data.
-    const labelItems: LabelItem[] = []
-    for (const p of placeList) labelItems.push({ name: p[0], x: p[2], z: p[3], y: 8, kind: 'area' })
-    for (const lm of landmarkData) labelItems.push({ name: lm[0], x: lm[2], z: lm[3], y: 30, kind: 'landmark' })
-    for (const ring of baseData?.water ?? []) {
-      const nm = typeof ring[0] === 'string' ? ring[0] : ''
-      if (!nm) continue
-      let x = Number(ring[1]) / 10, z = Number(ring[2]) / 10
-      let cx = x, cz = z, n = 1
-      for (let i = 3; i + 1 < ring.length; i += 2) { x += Number(ring[i]) / 10; z += Number(ring[i + 1]) / 10; cx += x; cz += z; n++ }
-      labelItems.push({ name: nm, x: cx / n, z: cz / n, y: 6, kind: 'lake' })
-    }
-    const seenRoadNames = new Set<string>()
-    for (const rec of baseData?.major ?? []) {
-      const nm = (names ?? [])[rec[4]] ?? ''
-      if (!nm || seenRoadNames.has(nm)) continue
-      seenRoadNames.add(nm)
-      const pts = decodeRoad(rec).pts
-      const mid = pts.length ? pts[Math.floor(pts.length / 2)] : undefined
-      if (mid) labelItems.push({ name: nm, x: mid[0], z: mid[1], y: 10, kind: 'road' })
-    }
-    labels = placeLabels({ scene, camera, onFrame: (fn) => { frameFns.add(fn); return () => { frameFns.delete(fn) } } }, labelItems)
+    // Name signs come from labels.json: real OSM names with a kind and a rank.
+    labelRows = mergeDuplicateNames(parseLabels(labelsFile))
+    stationSpots = (metroFile?.lines ?? []).flatMap((l) => l.stations.map((s) => ({ x: s.x, z: s.z })))
     applyLayers()
     // Tour stops: landmarks spread across the city.
     const stops = landmarkData.filter((_, i) => i % 24 === 0).slice(0, 12).map((lm) => ({ x: lm[2], z: lm[3] }))
@@ -404,11 +487,33 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     pos.needsUpdate = true
     geo.computeBoundingSphere()
   }
+  /** Name signs mount only after the first houses have arrived. */
+  const mountLabels = (): void => {
+    if (labels) return
+    labels = placeLabels(
+      {
+        scene,
+        camera,
+        onFrame: (fn) => {
+          frameFns.add(fn)
+          return () => {
+            frameFns.delete(fn)
+          }
+        },
+        stationSpots: () => stationSpots,
+      },
+      labelRows,
+    )
+    labels.show(layerOn.labels)
+  }
   tiles.onTile = (entry, isReplace) => {
     if (!isReplace) {
       scene.add(entry.group)
       tileCount++
-      if (tileCount === 1) firstTileMs = Math.round(performance.now() - worldStart)
+      if (tileCount === 1) {
+        firstTileMs = Math.round(performance.now() - worldStart)
+        mountLabels()
+      }
       if (tileCount >= 1) markReady()
     }
     applyTileLayer(entry)
@@ -434,7 +539,6 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       base.treesMesh.visible = layerOn.trees
       base.roads.visible = layerOn.roads
     }
-    if (landmarkMesh) landmarkMesh.visible = layerOn.labels
     landmarkGroup.visible = layerOn.buildings
     labels?.show(layerOn.labels)
   }
@@ -471,6 +575,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       fog.color.copy(palette.fog)
       fog.far = weather.haze > 0 ? 2200 : 7000
       tiles.setNight(palette.night)
+      base?.setNight(palette.night)
       lamps?.setNight(palette.night)
       base?.waterMat.setSky(palette.sky, palette.night, simNow / 1000)
     }
@@ -480,7 +585,20 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     sun.position.set(focus.x + sunDir.x * 900, Math.max(80, sunDir.y * 900), focus.z + sunDir.z * 900)
     sun.target.position.copy(focus)
     tileTimer += dt
-    if (tileTimer >= 0.4) { tileTimer = 0; tiles.update(camera.position) }
+    if (tileTimer >= 0.4) {
+      tileTimer = 0
+      tiles.update(camera.position)
+      // The shadow box is ±260 m around the focus: tiles farther out never show a shadow
+      // edge, and skipping their casters keeps the shadow pass small.
+      for (const entry of tiles.entriesList()) {
+        const near = Math.hypot((entry.col + 0.5) * 1000 - focus.x, (entry.row + 0.5) * 1000 - focus.z) < 1000
+        entry.buildings.castShadow = near
+        entry.treeTrunk.castShadow = near
+        entry.treeCanopy.castShadow = near
+      }
+      // Far trees are a speck in the fog; only the nearby ones draw their triangles.
+      base?.cullTrees(focus, 3000)
+    }
     progressTimer += dt
     if (progressTimer >= 0.5) { progressTimer = 0; emitProgress() }
     // Landmark models load only when the camera comes near, after the houses arrived.
@@ -515,6 +633,18 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     clock,
     setWeather: (w: Weather) => weather.set(w),
     setLayer: (l: Layer, on: boolean) => { layerOn[l] = on; applyLayers() },
+    searchPlaces(q: string): PlaceHit[] {
+      const query = q.trim().toLowerCase()
+      if (!query) return []
+      const out: PlaceHit[] = []
+      for (const r of labelRows) {
+        if (r.name.toLowerCase().includes(query) || r.nameMr.toLowerCase().includes(query)) {
+          out.push({ name: r.name, nameMr: r.nameMr, kind: r.kind, at: { x: r.x, z: r.z } })
+          if (out.length >= 8) break
+        }
+      }
+      return out
+    },
     setQuality: (q: Quality | 'auto') => quality.set(q),
     addPicker: (fn) => { pickFns.push(fn) },
     onPick(fn) { pickListeners.push(fn); return () => { const i = pickListeners.indexOf(fn); if (i >= 0) pickListeners.splice(i, 1) } },

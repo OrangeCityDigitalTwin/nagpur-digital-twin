@@ -28,22 +28,36 @@ if (vWall > 0.5 && vWin.y > 2.2) {
   float ox = smoothstep(0.13, 0.19, f.x) * (1.0 - smoothstep(0.81, 0.87, f.x));
   float oy = smoothstep(0.17, 0.23, f.y) * (1.0 - smoothstep(0.83, 0.89, f.y));
   float frame = clamp(ox * oy - pane, 0.0, 1.0);
+  // Pale sill band just under each pane.
+  float sx = smoothstep(0.11, 0.16, f.x) * (1.0 - smoothstep(0.84, 0.89, f.x));
+  float sy = smoothstep(0.15, 0.19, f.y) * (1.0 - smoothstep(0.22, 0.25, f.y));
+  float sill = sx * sy * (1.0 - frame);
   vec2 fw = max(fwidth(vWin), vec2(1e-4));
   float px = min(cell.x / fw.x, cell.y / fw.y);
   float fade = smoothstep(0.5, 2.4, px);
   float m = pane * fade;
   float fm = frame * fade;
+  float sm = sill * fade;
   float r = wHash(id + vSeed * 31.7);
   float r2 = wHash(id * 1.7 + vSeed * 7.3);
-  float lit = step(0.55, r) * (0.45 + 0.75 * r2);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.90, 0.84), fm * 0.55);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.13, 0.17), m * 0.78);
+  float lit = step(0.55, r) * (0.35 + 0.5 * r2);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.90, 0.84), fm * 0.6);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.94, 0.89), sm * 0.55);
+  // Glass: pale sky colour by day (brighter toward the top, per-window variation),
+  // dim blue at night so the warm lit windows still read.
+  float skyGrad = mix(0.68, 1.0, f.y);
+  vec3 dayGlass = vec3(0.55, 0.68, 0.82) * skyGrad * (0.90 + 0.18 * r);
+  vec3 nightGlass = vec3(0.12, 0.15, 0.19);
+  diffuseColor.rgb = mix(diffuseColor.rgb, mix(nightGlass, dayGlass, 1.0 - uNight), m * 0.88);
+  // Diagonal sky reflection streak on the glass.
+  float hl = smoothstep(0.30, 0.38, f.x + 0.45 * f.y) * (1.0 - smoothstep(0.46, 0.54, f.x + 0.45 * f.y));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.92, 0.97), hl * m * (1.0 - uNight) * 0.55);
   winLit = lit * uNight * m;
 }
 `
 
 const WINDOW_PATCH_FRAG_EMISSIVE = /* glsl */ `
-totalEmissiveRadiance += vec3(1.0, 0.62, 0.32) * winLit * 1.8;
+totalEmissiveRadiance += vec3(1.0, 0.58, 0.26) * winLit * 1.15;
 `
 
 /** Lambert material whose walls carry a window grid, dark glass by day and warm lit glass by night. */
@@ -72,6 +86,34 @@ vWall = aWall;`)
   return {
     material,
     setNight(v: number) { uniforms.uNight.value = v },
+  }
+}
+
+export interface RoadMaterial {
+  material: THREE.MeshLambertMaterial
+  setNight(n: number): void
+}
+
+/**
+ * Lambert road surface: lane marks, kerbs and footpaths are near-white vertex colours,
+ * and under night ambient + moonlight they glow like signs. The patch dims the bright
+ * colours as night falls so the road reads dark with its marks barely there.
+ */
+export function makeRoadMaterial(): RoadMaterial {
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true })
+  const uniforms = { uNight: { value: 0 } }
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uNight = uniforms.uNight
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uNight;')
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+float lum = dot(diffuseColor.rgb, vec3(0.3333));
+diffuseColor.rgb *= mix(1.0, 0.38, uNight * smoothstep(0.30, 0.55, lum));
+`)
+  }
+  return {
+    material,
+    setNight(n: number): void { uniforms.uNight.value = Math.min(1, Math.max(0, n)) },
   }
 }
 
@@ -116,7 +158,9 @@ float n1 = gNoise2(vGroundPos.xz * 0.020);
 float n2 = gNoise2(vGroundPos.xz * 0.085 + 7.31);
 float n3 = gNoise2(vGroundPos.xz * 0.350 + 3.17);
 float grain = (n1 - 0.5) * 0.7 + (n2 - 0.5) * 0.6 + (n3 - 0.5) * 0.25;
-diffuseColor.rgb = vec3(vColor) * (1.0 + grain * 0.55);
+// Open ground reads as paved plots and courtyards, not one flat brown sheet.
+float pave = smoothstep(0.42, 0.72, n1);
+diffuseColor.rgb = mix(vec3(vColor), vec3(0.66, 0.64, 0.59), pave * 0.5) * (1.0 + grain * 0.55);
 `)
   }
   return material

@@ -3,7 +3,7 @@
  *  far tiles only gain their detail when the browser is idle. One broken file never stops the rest. */
 import * as THREE from 'three'
 import type { Spot } from '../contract'
-import { flatMaterial, makeBuildingMaterial } from './materials'
+import { makeBuildingMaterial, makeRoadMaterial } from './materials'
 import { makeTreeMeshes } from './trees'
 import type { BuildingMeta, RoadMeta } from './builders'
 import type { TileResult, TileStage, WorkerOut } from './workerTypes'
@@ -57,7 +57,7 @@ export class TileManager {
   private missing = new Set<string>()
   private started = false
   private buildingMat: ReturnType<typeof makeBuildingMaterial>
-  private roadMat: THREE.MeshLambertMaterial
+  private roadMat: ReturnType<typeof makeRoadMaterial>
   private baseUrl: string
   radius = 3200
   nearRadius = 1500
@@ -69,7 +69,7 @@ export class TileManager {
   constructor(baseUrl: string, rings: number[][], lines: number[][], names: string[]) {
     this.baseUrl = baseUrl
     this.buildingMat = makeBuildingMaterial()
-    this.roadMat = flatMaterial()
+    this.roadMat = makeRoadMaterial()
     this.worker = new Worker(new URL('./tileWorker.ts', import.meta.url), { type: 'module' })
     this.worker.onmessage = (event: MessageEvent<WorkerOut>) => {
       const msg = event.data
@@ -84,7 +84,7 @@ export class TileManager {
       this.receive(msg)
     }
     this.worker.onerror = () => this.onMissing?.('the tile builder stopped')
-    this.worker.postMessage({ type: 'init', baseUrl, names, rings, lines })
+    this.worker.postMessage({ type: 'init', baseUrl, names, rings, lines, parks: [] })
   }
 
   /** Sends the water, park and line polygons so generated houses avoid them. */
@@ -92,10 +92,13 @@ export class TileManager {
     const rings = [...base.water, ...base.park, ...base.forest, ...base.apron] as number[][]
     const lines = [...base.river, ...base.rail.map((r) => [50, ...r]), ...(base.runway.length ? base.runway : [])]
     this.started = true
-    this.worker.postMessage({ type: 'init', baseUrl: this.baseUrl, names, rings, lines })
+    this.worker.postMessage({ type: 'init', baseUrl: this.baseUrl, names, rings, lines, parks: [...base.park, ...base.forest] })
   }
 
-  setNight(night: number): void { this.buildingMat.setNight(night) }
+  setNight(night: number): void {
+    this.buildingMat.setNight(night)
+    this.roadMat.setNight(night)
+  }
   setRadius(metres: number): void { this.radius = metres }
 
   private key(col: number, row: number): string { return `${col}_${row}` }
@@ -170,7 +173,7 @@ export class TileManager {
     const grow = 0.001
     const buildings = buildingMesh(result, this.buildingMat.material, grow)
     buildings.scale.y = grow
-    const roads = new THREE.Mesh(geometryOf(result.roads), this.roadMat)
+    const roads = new THREE.Mesh(geometryOf(result.roads), this.roadMat.material)
     roads.receiveShadow = true
     const treeMeshes = makeTreeMeshes(result.trees)
     group.add(buildings, roads, treeMeshes.group)
@@ -200,7 +203,7 @@ export class TileManager {
     this.buildingCount -= entry.buildingCount
     const buildings = buildingMesh(result, this.buildingMat.material, Math.max(0.001, entry.growT))
     buildings.scale.y = Math.max(0.001, entry.growT)
-    const roads = new THREE.Mesh(geometryOf(result.roads), this.roadMat)
+    const roads = new THREE.Mesh(geometryOf(result.roads), this.roadMat.material)
     roads.receiveShadow = true
     const treeMeshes = makeTreeMeshes(result.trees)
     entry.group.add(buildings, roads, treeMeshes.group)
@@ -269,6 +272,6 @@ export class TileManager {
     for (const key of [...this.entries.keys()]) this.remove(key)
     this.worker.terminate()
     this.buildingMat.material.dispose()
-    this.roadMat.dispose()
+    this.roadMat.material.dispose()
   }
 }

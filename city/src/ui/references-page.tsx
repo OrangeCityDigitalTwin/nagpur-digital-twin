@@ -79,13 +79,33 @@ export function ReferencesPage() {
           <section>
             <h2>References</h2>
             <ol className="refs">
-              {doc.references.map((r) => (
+              {doc.references.filter((r) => !r.id.startsWith('photo-')).map((r) => (
                 <li key={r.id} id={r.id}>
                   <div className="title"><a href={r.url} target="_blank" rel="noreferrer">{r.title}</a></div>
                   <div className="meta">
                     <span>{r.publisher}</span>
                     <span>{r.licence}</span>
                     <span>data {r.dataDate ?? 'undated'}</span>
+                    <span>taken {r.accessed}</span>
+                  </div>
+                  <div>{r.use}</div>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          <section>
+            <h2>Photos used as models</h2>
+            <p className="meta" style={{ marginBottom: 8 }}>
+              Each photograph below guided the shape of one 3D model in the city. The photograph itself is not shown.
+            </p>
+            <ol className="refs">
+              {doc.references.filter((r) => r.id.startsWith('photo-')).map((r) => (
+                <li key={r.id} id={r.id}>
+                  <div className="title"><a href={r.url} target="_blank" rel="noreferrer">{r.title}</a></div>
+                  <div className="meta">
+                    <span>by {r.publisher}</span>
+                    <span>{r.licence}</span>
                     <span>taken {r.accessed}</span>
                   </div>
                   <div>{r.use}</div>

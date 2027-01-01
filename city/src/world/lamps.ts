@@ -99,7 +99,7 @@ export class Lamps {
     const glowGeo = new THREE.BufferGeometry()
     glowGeo.setAttribute('position', new THREE.BufferAttribute(glowPos, 3))
     this.glowTex = glowTexture()
-    this.glowMat = new THREE.PointsMaterial({ color: '#ffcf8a', size: 11, map: this.glowTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true })
+    this.glowMat = new THREE.PointsMaterial({ color: '#ffcf8a', size: 7, map: this.glowTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true })
     this.glow = new THREE.Points(glowGeo, this.glowMat)
     this.group.add(this.glow)
 
@@ -108,7 +108,7 @@ export class Lamps {
     spots.forEach((sp, i) => { poolPos[i * 3] = sp.x; poolPos[i * 3 + 1] = 0.35; poolPos[i * 3 + 2] = sp.z })
     const poolGeo = new THREE.BufferGeometry()
     poolGeo.setAttribute('position', new THREE.BufferAttribute(poolPos, 3))
-    this.poolMat = new THREE.PointsMaterial({ color: '#ffb469', size: 30, map: this.glowTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true })
+    this.poolMat = new THREE.PointsMaterial({ color: '#ffb469', size: 16, map: this.glowTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true })
     this.pool = new THREE.Points(poolGeo, this.poolMat)
     this.group.add(this.pool)
   }
@@ -131,8 +131,9 @@ export class Lamps {
 
   setNight(night: number): void {
     const n = Math.min(1, night)
-    this.glowMat.opacity = n
-    this.poolMat.opacity = n * 0.78
+    // Kept below full: additive sprites stack where roads converge, and stacked glows blow out to white.
+    this.glowMat.opacity = n * 0.85
+    this.poolMat.opacity = n * 0.55
     this.headMat.emissive.setRGB(1.0 * n, 0.66 * n, 0.35 * n)
     this.group.visible = night > 0.02 || this.count === 0
   }

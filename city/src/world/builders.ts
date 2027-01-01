@@ -4,7 +4,7 @@ import { ShapeUtils, Vector2 } from 'three'
 export interface BuildingMeta { x: number; z: number; h: number; kind: number; known: boolean; simulated: boolean }
 export interface RoadMeta { name: string; width: number; cls: number }
 
-export interface BuildingInput { pts: [number, number][]; h: number; kind: number; known: boolean; simulated: boolean; seed: number; name?: string }
+export interface BuildingInput { pts: [number, number][]; h: number; kind: number; known: boolean; simulated: boolean; seed: number; name?: string; garden?: boolean }
 export interface RoadInput { cls: number; width: number; name: string; pts: [number, number][] }
 export interface TreeInput { x: number; z: number; seed: number }
 
@@ -29,7 +29,8 @@ type V2 = [number, number]
 const HOUSE_COLORS = ['#f2e3c2', '#f7b98d', '#f6dd8e', '#f0b3ab', '#b9e0c0', '#a8cdec', '#c96f4e', '#f7f3e8', '#e8c08a', '#d9a878', '#e6efe2', '#e9b877']
 const FLAT_COLORS = ['#e8d9bd', '#d6c6ab', '#eee2c6', '#cfdcc9', '#ded0b2', '#f2ead6', '#e6c9a8']
 const CIVIC_COLORS = ['#e6d6b8', '#d8c3a2', '#f0e7d4', '#cfc5ab', '#e3d2b4']
-const INDUSTRIAL_COLORS = ['#b8beb8', '#aab2ac', '#c4c8be', '#b0b6b0']
+// Warm greys, not cold concrete: the brief asks for a warm miniature, never grey boxes.
+const INDUSTRIAL_COLORS = ['#c0b4a2', '#b3a794', '#cdc2ad', '#b8ac96']
 const RELIGIOUS_COLORS = ['#f2ecdc', '#e8d6ba', '#f0e0c4', '#e6d0b2']
 /** Coloured roofs: terracotta tiles, rust, slate, ochre — not every roof the same grey. */
 const ROOF_COLORS = ['#a85a3a', '#96503c', '#6e7880', '#b98a4f', '#7a6a58', '#9c5a4a', '#5f6a72']
@@ -37,8 +38,19 @@ const ROOF_GREYS = ['#8b8a84', '#9aa0a6', '#7d8288', '#93918b']
 /** Awning and shopfront colours at street level. */
 const SHOP_COLORS = ['#c2410c', '#0e7490', '#3f6212', '#a16207', '#9f1239', '#155e75', '#7c3aed']
 
-const KIND_COLORS: string[][] = [HOUSE_COLORS, FLAT_COLORS, HOUSE_COLORS, CIVIC_COLORS, INDUSTRIAL_COLORS, RELIGIOUS_COLORS, CIVIC_COLORS, ['#98a2a8']]
+/** Coloured facades for shops, malls and halls — terracotta, ochre, teal, sand. */
+const COMMERCIAL_COLORS = ['#d9825f', '#c9a26a', '#7fa8a0', '#c77f68', '#b5986a', '#9db3a6', '#d6a35e', '#bf8a6b']
+
+// 'roof' kind (large flat-roofed halls and warehouses) gets a warm sand, not the cold
+// grey-blue it had: those big boxes dominate the opening view and read as grey box models.
+const KIND_COLORS: string[][] = [HOUSE_COLORS, FLAT_COLORS, COMMERCIAL_COLORS, CIVIC_COLORS, INDUSTRIAL_COLORS, RELIGIOUS_COLORS, CIVIC_COLORS, ['#c2ab8e']]
 export const CANOPY = ['#4f7d3f', '#5d8a48', '#436f38', '#679a52', '#55854a', '#6d9c50']
+
+/** Deterministic 0..1 hash, so each building gets its own stable jitter. */
+function hash1(n: number): number {
+  const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453
+  return x - Math.floor(x)
+}
 
 export function mulberry(seed: number): () => number {
   let a = seed >>> 0
@@ -240,13 +252,15 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boole
     area += p[0] * q[1] - q[0] * p[1]
   }
   const sign = area >= 0 ? 1 : -1
+  const areaAbs = area >= 0 ? area : -area
   const list = KIND_COLORS[b.kind] ?? HOUSE_COLORS
   const base = hexToRgb(list[Math.floor(b.seed * list.length) % list.length])
   const wallColor = shade(base, 0.94 + b.seed * 0.12)
   const roofList = b.kind <= 2 ? ROOF_COLORS : ROOF_GREYS
   const roofColor = shade(hexToRgb(roofList[Math.floor(b.seed * 613) % roofList.length]), 0.94 + b.seed * 0.12)
   const parapetColor = shade(wallColor, 1.12)
-  const shopColor = b.kind === 2 ? hexToRgb(SHOP_COLORS[Math.floor(b.seed * 997) % SHOP_COLORS.length]) : undefined
+  // Shops and malls get a coloured street-level band; big civic blocks, stations and apartment bases too.
+  const shopColor = b.kind === 2 || ((b.kind === 3 || b.kind === 6 || b.kind === 1) && areaAbs > 300) ? hexToRgb(SHOP_COLORS[Math.floor(b.seed * 997) % SHOP_COLORS.length]) : undefined
   const wallV = (p2: V3, nx: number, nz: number, w: V2, wall: number): number => buf.addVertex(p2, [nx, 0, nz], wallColor, w, b.seed, wall)
   let u = 0
   let edge = 0
@@ -299,16 +313,29 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boole
   const cx = pts.reduce((s, p) => s + p[0], 0) / n
   const cz = pts.reduce((s, p) => s + p[1], 0) / n
   if (!near) return
-  // Roof structure: stair head, water tank, solar panels, air conditioning units, skylight on big roofs.
+  // Roof props, chosen by what the building is used for and how big its roof is.
+  const residential = b.kind === 0 || b.kind === 1
+  const big = areaAbs > 320
+  // Stair head over the roof door, on every building.
   addBox(buf, cx + (pts[0][0] - cx) * 0.5, cz + (pts[0][1] - cz) * 0.5, h, 2.2, 1.8, 2.4, shade(wallColor, 0.86), roofTri)
-  if (b.seed > 0.35) addCylinder(buf, cx - (cx - pts[0][0]) * 0.4, cz - (cz - pts[0][1]) * 0.4, h, 0.65, 1.1, hexToRgb('#23262b'), roofTri + 12)
-  if (b.seed > 0.62 && b.seed < 0.8) {
+  // Water tank: homes and workshops keep a tank on the roof.
+  if ((residential || b.kind === 4) && b.seed > 0.3) addCylinder(buf, cx - (cx - pts[0][0]) * 0.4, cz - (cz - pts[0][1]) * 0.4, h, 0.65, 1.1, hexToRgb('#23262b'), roofTri + 12)
+  // Solar panels: workshops and large flat roofs.
+  if ((b.kind === 4 || (residential && big)) && hash1(b.seed * 7.3) > 0.45) {
     const panels = hexToRgb('#2c4a66')
     addSlab(buf, cx + (cx - pts[0][0]) * 0.2, cz + (cz - pts[0][1]) * 0.2, h + 0.5, 3.2, 2.0, 0.42, panels, roofTri + 20, 'z')
     addBox(buf, cx + (cx - pts[0][0]) * 0.2, cz + (cz - pts[0][1]) * 0.2 + 0.2, h, 0.5, 0.5, 0.5, shade(panels, 0.7), roofTri + 24)
   }
-  if (b.seed > 0.82) addBox(buf, cx - (cx - pts[0][0]) * 0.3, cz - (cz - pts[0][1]) * 0.3, h, 1.4, 1.0, 0.9, hexToRgb('#b9bdb6'), roofTri + 28)
-  if (area > 500 && h < 40) {
+  // Air conditioning: offices, civic halls, stations and large flats.
+  if ((b.kind === 2 || b.kind === 3 || b.kind === 6 || (b.kind === 1 && big)) && hash1(b.seed * 13.7) > 0.55) {
+    addBox(buf, cx - (cx - pts[0][0]) * 0.3, cz - (cz - pts[0][1]) * 0.3, h, 1.4, 1.0, 0.9, hexToRgb('#b9bdb6'), roofTri + 28)
+  }
+  // Tin shed: workshops and large commercial roofs.
+  if ((b.kind === 4 || (b.kind === 2 && big)) && hash1(b.seed * 3.1) < 0.35) {
+    addSlab(buf, cx + (pts[n - 1][0] - cx) * 0.4, cz + (pts[n - 1][1] - cz) * 0.4, h + 0.6, 3.6, 2.4, 0.3, hexToRgb('#9aa4a8'), roofTri + 34, 'x')
+  }
+  // Skylight on very large low buildings.
+  if (areaAbs > 500 && h < 40) {
     addSlab(buf, cx, cz, h + 0.25, 4.5, 3.0, 0.18, hexToRgb('#8fb4c4'), roofTri + 32, 'x')
   }
   // Balconies and sun shades on the street-facing wall of low residential blocks.
@@ -326,21 +353,54 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boole
     }
     if (b.kind === 0) addSlab(buf, mx + nx * 0.5, mz + nz * 0.5, 3.4, Math.min(flen * 0.7, 5), 1.1, 0.5, hexToRgb(b.seed > 0.5 ? '#c96f4e' : '#f2e3c2'), roofTri + 48, 'z')
   }
-  // Paved plot: every block stands on its own concrete pad, so the city reads as planned
-  // instead of boxes floating on open ground. Triangles map to this building for picking.
-  let minX = pts[0][0], maxX = minX, minZ = pts[0][1], maxZ = minZ
-  for (const p of pts) {
-    if (p[0] < minX) minX = p[0]
-    if (p[0] > maxX) maxX = p[0]
-    if (p[1] < minZ) minZ = p[1]
-    if (p[1] > maxZ) maxZ = p[1]
+  // Ground plot: a soft paved outline around each building, so the ground between
+  // houses reads as yards and courtyards instead of one flat brown. The plot sits
+  // just under road level, so roads and footpaths always cover its edges — no hard
+  // beige triangles beside the streets. Near a park the plot turns to grass with hedges.
+  let plotColor: V3
+  if (b.garden) plotColor = shade(hexToRgb('#79a05a'), 0.9 + hash1(b.seed * 3.7) * 0.2)
+  else if (b.kind === 4) plotColor = shade(hexToRgb('#b3a68f'), 0.92 + hash1(b.seed * 5.1) * 0.16)
+  else plotColor = shade(hexToRgb('#bdb4a2'), 0.94 + hash1(b.seed * 2.3) * 0.12)
+  const cv = buf.addVertex([cx, 0.02, cz], [0, 1, 0], plotColor, [0, 0], b.seed, 0)
+  const outline: number[] = []
+  for (let i = 0; i < n; i++) {
+    const p = pts[i]
+    const dx = p[0] - cx, dz = p[1] - cz
+    const d = Math.hypot(dx, dz) || 1
+    const off = 1.2 + hash1(b.seed * 9.1 + i * 4.7) * 2.4
+    outline.push(buf.addVertex([p[0] + (dx / d) * off, 0.02, p[1] + (dz / d) * off], [0, 1, 0], plotColor, [0, 0], b.seed, 0))
   }
-  const padColor = shade(hexToRgb('#bfb6a6'), 0.94 + b.seed * 0.12)
-  const pa = buf.addVertex([minX - 1.6, 0.045, minZ - 1.6], [0, 1, 0], padColor, [0, 0], b.seed, 0)
-  const pb = buf.addVertex([maxX + 1.6, 0.045, minZ - 1.6], [0, 1, 0], padColor, [0, 0], b.seed, 0)
-  const pc = buf.addVertex([maxX + 1.6, 0.045, maxZ + 1.6], [0, 1, 0], padColor, [0, 0], b.seed, 0)
-  const pd = buf.addVertex([minX - 1.6, 0.045, maxZ + 1.6], [0, 1, 0], padColor, [0, 0], b.seed, 0)
-  buf.addQuad(pa, pb, pc, pd, [0, 1, 0], triBase + edge * 6 + 8)
+  for (let i = 0; i < n; i++) buf.addTri(cv, outline[i], outline[(i + 1) % n], [0, 1, 0], roofTri + 50)
+  // Courtyard: a lighter gravel forecourt in front of large halls, malls and civic blocks.
+  if (areaAbs > 250 && b.kind !== 0) {
+    let li = 0, ll = 0
+    for (let i = 0; i < n; i++) {
+      const p = pts[i], q = pts[(i + 1) % n]
+      const l = Math.hypot(q[0] - p[0], q[1] - p[1])
+      if (l > ll) { ll = l; li = i }
+    }
+    const p = pts[li], q = pts[(li + 1) % n]
+    const dx = q[0] - p[0], dz = q[1] - p[1]
+    const len = Math.hypot(dx, dz) || 1
+    const nx = (sign * dz) / len, nz = (sign * -dx) / len
+    const gravel = shade(hexToRgb('#c9c0ab'), 0.95 + hash1(b.seed * 6.1) * 0.1)
+    const g0 = buf.addVertex([p[0], 0.025, p[1]], [0, 1, 0], gravel, [0, 0], b.seed, 0)
+    const g1 = buf.addVertex([q[0], 0.025, q[1]], [0, 1, 0], gravel, [0, 0], b.seed, 0)
+    const g2 = buf.addVertex([q[0] + nx * 3.4, 0.025, q[1] + nz * 3.4], [0, 1, 0], gravel, [0, 0], b.seed, 0)
+    const g3 = buf.addVertex([p[0] + nx * 3.4, 0.025, p[1] + nz * 3.4], [0, 1, 0], gravel, [0, 0], b.seed, 0)
+    buf.addQuad(g0, g1, g2, g3, [0, 1, 0], roofTri + 52)
+  }
+  // Hedges and shrubs around buildings that stand near a park or forest.
+  if (b.garden) {
+    const hedge = hexToRgb('#4a7c3f')
+    for (let k = 0; k < 2; k++) {
+      const p = pts[(k * 2 + 1) % n]
+      const dx = p[0] - cx, dz = p[1] - cz
+      const d = Math.hypot(dx, dz) || 1
+      const off = d + 1.0 + hash1(b.seed * 11.3 + k * 5.7) * 1.6
+      addBox(buf, p[0] + (dx / d) * off, p[1] + (dz / d) * off, 0, 1.7, 1.0, 0.9 + hash1(b.seed * 13.9 + k) * 0.5, shade(hedge, 0.9 + hash1(b.seed * 17.1 + k) * 0.25), roofTri + 54 + k * 2)
+    }
+  }
 }
 
 /** Merged building mesh of a tile; ids maps each triangle to its building. */

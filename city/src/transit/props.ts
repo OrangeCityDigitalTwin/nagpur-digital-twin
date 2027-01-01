@@ -8,12 +8,54 @@ import type { StationInfo, World } from '../contract'
 import { tryLoadModel } from './models'
 
 interface PropSpot {
-  file: 'orange-tree' | 'orange-market-stall' | 'fruit-cart'
+  file: 'orange-tree' | 'orange-market-stall' | 'fruit-cart' | 'interchange-hall' | 'dragon-palace' | 'swaminarayan' | 'futala-promenade'
   label: string
   x: number
   z: number
   yaw: number
   scale: number
+}
+
+/** Traces a rounded-rectangle path on a 2D context. */
+function roundedRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath()
+  ctx.moveTo(x + r, y)
+  ctx.arcTo(x + w, y, x + w, y + h, r)
+  ctx.arcTo(x + w, y + h, x, y + h, r)
+  ctx.arcTo(x, y + h, x, y, r)
+  ctx.arcTo(x, y, x + w, y, r)
+  ctx.closePath()
+}
+
+/** A canvas name board for the hall: green rounded board, teal rim, white Marathi over English. */
+function nameBoardTexture(name: string, nameMr: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas')
+  canvas.width = 512
+  canvas.height = 160
+  const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
+  ctx.clearRect(0, 0, 512, 160)
+  ctx.fillStyle = '#1d7a4e'
+  roundedRectPath(ctx, 6, 6, 500, 148, 40)
+  ctx.fill()
+  ctx.lineWidth = 6
+  ctx.strokeStyle = '#39c1cf'
+  roundedRectPath(ctx, 6, 6, 500, 148, 40)
+  ctx.stroke()
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillStyle = '#f7f4ec'
+  let px = 56
+  ctx.font = `600 ${px}px sans-serif`
+  while (ctx.measureText(nameMr).width > 460 && px > 18) { px -= 4; ctx.font = `600 ${px}px sans-serif` }
+  ctx.fillText(nameMr, 256, 58)
+  const line2 = `${nameMr} • ${name}`
+  px = 40
+  ctx.font = `600 ${px}px sans-serif`
+  while (ctx.measureText(line2).width > 460 && px > 14) { px -= 2; ctx.font = `600 ${px}px sans-serif` }
+  ctx.fillText(line2, 256, 112)
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
 }
 
 /** Deterministic pseudo-random, the same spirit as the traffic fleet. */
@@ -78,6 +120,20 @@ const PLACES: PropSpot[] = (() => {
   out.push({ file: 'orange-tree', label: 'Sitabuldi orange tree', x: 46, z: 34, yaw: 0.4, scale: 1.1 })
   out.push({ file: 'orange-tree', label: 'Sitabuldi orange tree', x: -52, z: 28, yaw: 2.1, scale: 1.0 })
   out.push({ file: 'fruit-cart', label: 'Sitabuldi fruit cart', x: 38, z: -30, yaw: 1.2, scale: 1 })
+  out.push({ file: 'fruit-cart', label: 'Sitabuldi crossing fruit cart', x: 84, z: -8, yaw: 2.4, scale: 1 })
+  out.push({ file: 'fruit-cart', label: 'Sitabuldi hall fruit cart', x: 133, z: -9, yaw: 2.0, scale: 1 })
+  // The interchange hall wraps the blank tile block beside the station; the yaw
+  // aims its entrance and name sign at the default camera, as in the reference view.
+  out.push({ file: 'interchange-hall', label: 'Sitabuldi interchange hall', x: 113.7, z: -22.3, yaw: 2.42, scale: 1 })
+  // Landmark replacements placed from here because the world module only loads
+  // its own fixed landmark list; the yaw aims each entrance at its approach.
+  out.push({ file: 'swaminarayan', label: 'Swaminarayan Mandir', x: 6578, z: 490, yaw: -0.068, scale: 1 })
+  out.push({ file: 'dragon-palace', label: 'Dragon Palace Temple, Kamptee', x: 12300, z: -8000, yaw: 2.15, scale: 1 })
+  out.push({ file: 'futala-promenade', label: 'Futala lake promenade', x: 91, z: 130, yaw: -0.168, scale: 1 })
+  // Street-level life around the Nagpur Junction forecourt.
+  out.push({ file: 'orange-tree', label: 'Nagpur Junction orange tree', x: 498, z: -1338, yaw: 0.9, scale: 1.05 })
+  out.push({ file: 'fruit-cart', label: 'Nagpur Junction fruit cart', x: 520, z: -1368, yaw: 2.4, scale: 1 })
+  out.push({ file: 'fruit-cart', label: 'Nagpur Junction crossing fruit cart', x: 545, z: -1352, yaw: 4.2, scale: 1 })
   return out
 })()
 
@@ -98,6 +154,7 @@ function stationSpots(stations: StationInfo[]): PropSpot[] {
     const yaw = Math.atan2(dx, dz)
     out.push({ file: 'orange-tree', label: `${s.name} orange tree`, x: s.at.x + px * 24 - dx * 12, z: s.at.z + pz * 24 - dz * 12, yaw, scale: 1.05 })
     out.push({ file: 'fruit-cart', label: `${s.name} fruit cart`, x: s.at.x - px * 30 + dx * 14, z: s.at.z - pz * 30 + dz * 14, yaw: yaw + 0.7, scale: 1 })
+    out.push({ file: 'fruit-cart', label: `${s.name} crossing fruit cart`, x: s.at.x + px * 18 - dx * 26, z: s.at.z + pz * 18 - dz * 26, yaw: yaw + 2.1, scale: 1 })
   })
   return out
 }
@@ -126,6 +183,21 @@ export function loadProps(world: World, stations: StationInfo[]): Promise<void> 
     obj.scale.setScalar(spot.scale)
     obj.traverse(o => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true } })
     obj.userData.prop = { id: `prop-${spot.file}-${index}`, label: spot.label }
+    if (spot.file === 'interchange-hall') {
+      // The name board in English and Marathi, lit at night like the platform boards.
+      const st = stations.find(s => s.name === 'Sitabuldi') ?? stations[0]
+      if (st !== undefined) {
+        const tex = nameBoardTexture(st.name, st.nameMr)
+        const sign = new THREE.Mesh(
+          new THREE.PlaneGeometry(14, 4.2),
+          new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: 0.45, transparent: true, side: THREE.DoubleSide }),
+        )
+        sign.position.set(-14.8, 9.6, 0)
+        sign.rotation.y = -Math.PI / 2
+        sign.userData.prop = { id: 'prop-hall-sign', label: `${st.name} hall sign` }
+        obj.add(sign)
+      }
+    }
     group.add(obj)
   }
   const spots = [...PLACES, ...stationSpots(stations)]

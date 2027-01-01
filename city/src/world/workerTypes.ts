@@ -1,7 +1,7 @@
 /** Messages between the main thread and the tile worker. */
 import type { BuildingPack, MeshPack, TreeInstances } from './builders'
 
-export interface WorkerInit { type: 'init'; baseUrl: string; names: string[]; rings: number[][]; lines: number[][] }
+export interface WorkerInit { type: 'init'; baseUrl: string; names: string[]; rings: number[][]; lines: number[][]; parks: number[][] }
 /** Tiles stream in stages: plain blocks first, then roofs and windows, then trees and shops. */
 export type TileStage = 'block' | 'near' | 'far'
 export interface TileRequest { type: 'tile'; col: number; row: number; detail: TileStage }

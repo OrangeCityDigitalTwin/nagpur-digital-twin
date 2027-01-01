@@ -1,19 +1,26 @@
 /** Stations tab: search in English and Marathi, next departures, crowd level. */
 import { useMemo, useState } from 'react'
-import type { StationInfo } from '../contract'
+import type { PlaceHit, StationInfo } from '../contract'
 import { LINE_COLORS } from './TripPlanner'
 import { humanDue } from './lib/format'
 import type { RefDoc } from './lib/references'
 import { SourceMark } from './SourceMark'
 import { feedDateLabel } from '../transit/gtfs'
+import { KIND_LABEL, type LabelEntry } from './lib/labels'
 
 interface Props {
   stations: StationInfo[]
+  labels?: LabelEntry[]
   simNow: number
   refs: RefDoc | null
   onFly(s: StationInfo): void
+  onFlyTo(name: string, x: number, z: number): void
   onDepartures(id: string, count?: number): { line: string; to: string; at: number; load: number }[]
   onFares(name: string): void
+  /** Optional: name signs from the world data, so search finds places too. */
+  searchPlaces?: (q: string) => PlaceHit[]
+  /** Optional: called when a place hit is picked. */
+  onPlace?: (p: PlaceHit) => void
 }
 
 function crowd(load: number): string {
@@ -22,7 +29,7 @@ function crowd(load: number): string {
   return 'Busy'
 }
 
-export function StationsTab({ stations, simNow, refs, onFly, onDepartures, onFares }: Props) {
+export function StationsTab({ stations, labels, simNow, refs, onFly, onFlyTo, onDepartures, onFares, searchPlaces, onPlace }: Props) {
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<StationInfo | null>(null)
 
@@ -31,6 +38,29 @@ export function StationsTab({ stations, simNow, refs, onFly, onDepartures, onFar
     if (!q) return stations
     return stations.filter((s) => s.name.toLowerCase().includes(q) || s.nameMr.toLowerCase().includes(q) || s.id.toLowerCase().includes(q))
   }, [stations, query])
+
+  // Places come from two sources: the world's live name signs (searchPlaces) and
+  // the labels.json list fetched by the panel (labels). World hits open the place
+  // in the world, label-only hits fly to them. Merged here, deduplicated by name.
+  const placeHits = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return []
+    const rows: { name: string; nameMr: string; kind: string; x: number; z: number; hit?: PlaceHit }[] = []
+    const seen = new Set<string>()
+    if (searchPlaces) {
+      for (const p of searchPlaces(q)) {
+        const key = p.name.toLowerCase()
+        if (!seen.has(key)) { seen.add(key); rows.push({ name: p.name, nameMr: p.nameMr, kind: p.kind, x: p.at.x, z: p.at.z, hit: p }) }
+      }
+    }
+    if (labels) {
+      for (const l of labels.filter((l) => l.name.toLowerCase().includes(q) || l.nameMr.toLowerCase().includes(q)).slice(0, 8)) {
+        const key = l.name.toLowerCase()
+        if (!seen.has(key)) { seen.add(key); rows.push({ name: l.name, nameMr: l.nameMr, kind: l.kind, x: l.x, z: l.z }) }
+      }
+    }
+    return rows.slice(0, 8)
+  }, [query, searchPlaces, labels])
 
   const deps = selected ? onDepartures(selected.id, 5) : []
 
@@ -74,7 +104,7 @@ export function StationsTab({ stations, simNow, refs, onFly, onDepartures, onFar
       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         {found.map((s) => (
           <button
-            key={s.id}
+            key={`${s.line}:${s.id}`}
             type="button"
             className="ui-row"
             aria-current={selected?.id === s.id}
@@ -87,8 +117,30 @@ export function StationsTab({ stations, simNow, refs, onFly, onDepartures, onFar
             </span>
           </button>
         ))}
-        {found.length === 0 && <div className="ui-muted">No station matches “{query}”.</div>}
+        {found.length === 0 && placeHits.length === 0 && <div className="ui-muted">No station or place matches “{query}”.</div>}
       </div>
+      {placeHits.length > 0 && (
+        <div>
+          <div className="ui-section-title">Places</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            {placeHits.map((p) => (
+              <button
+                key={`${p.kind}:${p.name}`}
+                type="button"
+                className="ui-row"
+                onClick={() => { if (p.hit) onPlace?.(p.hit); else onFlyTo(p.name, p.x, p.z) }}
+              >
+                <span style={{ fontSize: 13.5 }}>
+                  {p.name}
+                  {p.nameMr ? <span className="ui-muted"> · {p.nameMr}</span> : null}
+                  <br />
+                  <span className="ui-muted">{KIND_LABEL[p.kind] ?? p.kind}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="ui-muted" style={{ fontSize: 11.5 }}>Timetable: open GTFS feed, {feedDateLabel()}, not official</div>
     </div>
   )

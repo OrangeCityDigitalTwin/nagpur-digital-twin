@@ -45,14 +45,14 @@ const HEAD_OFFSET: Record<VehicleKind, [number, number, number]> = {
   bus: [0, 1.0, -5.3],
 }
 /** Cap on the fleet so the draw and CPU cost stay small. */
-const FLEET_CAP = 420
+const FLEET_CAP = 640
 /** Vehicles and people are only drawn within this distance of the camera. */
 const NEAR_RADIUS = 1100
 /** Street lamps: one post every this many metres of major street, capped. */
 const LAMP_STEP = 15
 const LAMP_CAP = 240
 /** People on the footpaths, capped so the frame stays light. */
-const PEOPLE_CAP = 260
+const PEOPLE_CAP = 460
 /** Bus stops every this many metres along a street, first one this far in. */
 const BUS_STOP_STEP = 380
 const BUS_STOP_START = 140
@@ -247,16 +247,17 @@ function buildRoadMesh(roads: RoadGeo[], records: RoadRec[]): THREE.Mesh {
 }
 
 function kindFor(roadIndex: number, vehicleIndex: number, rec: RoadRec): VehicleKind {
-  const pick = (roadIndex * 7 + vehicleIndex * 3 + rec.class) % 2
+  // The city's streets run on autos, scooters and buses: cars are the minority.
+  const pick = (roadIndex * 7 + vehicleIndex * 3 + rec.class) % 4
   switch (rec.class) {
     case 0:
-      return pick === 0 ? 'bus' : 'car'
+      return pick === 0 ? 'bus' : pick === 1 ? 'bus' : pick === 2 ? 'auto' : 'car'
     case 1:
-      return pick === 0 ? 'car' : 'auto'
+      return pick === 0 ? 'auto' : pick === 1 ? 'auto' : pick === 2 ? 'car' : 'scooter'
     case 2:
-      return pick === 0 ? 'car' : 'auto'
+      return pick === 0 ? 'auto' : pick === 1 ? 'scooter' : pick === 2 ? 'auto' : 'car'
     case 3:
-      return pick === 0 ? 'auto' : 'scooter'
+      return pick === 0 ? 'scooter' : pick === 1 ? 'auto' : 'scooter'
     default:
       return pick === 0 ? 'scooter' : 'auto'
   }
@@ -267,8 +268,10 @@ function streetDensity(road: RoadGeo, rec: RoadRec): number {
   const mid = road.points[Math.floor(road.points.length / 2)]
   const d = Math.hypot(mid[0], mid[1])
   const tier = d < 500 ? 0 : d < 1500 ? 1 : d < 3500 ? 2 : 3
-  const count = tier === 0 ? 5 : tier === 1 ? 3 : tier === 2 ? 2 : 1
-  return count + (rec.class <= 1 ? 1 : 0)
+  // The fleet cap is spent near the centre first, so the opening view of the
+  // city centre needs a higher density here or its streets read empty.
+  const count = tier === 0 ? 14 : tier === 1 ? 7 : tier === 2 ? 3 : 2
+  return count + (rec.class <= 1 ? 2 : rec.class === 2 ? 1 : 0)
 }
 
 /** The fleet: every eligible street gets a vehicle, closest streets first, capped. */
@@ -444,7 +447,7 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera): Tr
       if (people.length >= PEOPLE_CAP) break
       const mid = roads[ri].points[Math.floor(roads[ri].points.length / 2)]
       const d = Math.hypot(mid[0], mid[1])
-      const count = d < 500 ? 6 : d < 1500 ? 4 : d < 3500 ? 2 : 1
+      const count = d < 500 ? 14 : d < 1500 ? 7 : d < 3500 ? 4 : 2
       for (let k = 0; k < count && people.length < PEOPLE_CAP; k++) {
         const seed = deterministic(ri * 31 + k * 7)
         people.push({
@@ -454,6 +457,20 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera): Tr
           speed: 1.1 + seed * 0.5,
           side: k % 3 === 0 ? -1 : 1,
         })
+      }
+      // Crowds at both road ends: the crossing crowds at every junction.
+      for (const end of [0, 1]) {
+        for (let k = 0; k < 3 && people.length < PEOPLE_CAP; k++) {
+          const seed = deterministic(ri * 17 + end * 5 + k * 3)
+          const base = end === 0 ? 2 : roads[ri].len - 2
+          people.push({
+            road: ri,
+            s: base + (end === 0 ? 1 : -1) * seed * 8,
+            dir: k % 2 === 0 ? 1 : -1,
+            speed: 1.0 + seed * 0.4,
+            side: k % 3 === 0 ? -1 : 1,
+          })
+        }
       }
     }
     if (people.length === 0) return
@@ -531,7 +548,9 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera): Tr
     poolGeo.rotateX(-Math.PI / 2)
     headPools = new THREE.InstancedMesh(
       poolGeo,
-      new THREE.MeshBasicMaterial({ color: '#ffe9b0', transparent: true, opacity: 1.0, depthWrite: false }),
+      // Soft warm pool, not a white slab: at full opacity the 8x20 m plane
+      // reads as a blown-out strip on the night road.
+      new THREE.MeshBasicMaterial({ color: '#e8c07a', transparent: true, opacity: 0.3, depthWrite: false }),
       Math.max(1, vehicles.length),
     )
     headPools.name = 'headlight-pools'
@@ -586,7 +605,7 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera): Tr
     poolGeo.rotateX(-Math.PI / 2)
     lampPools = new THREE.InstancedMesh(
       poolGeo,
-      new THREE.MeshBasicMaterial({ color: '#ffdf9e', transparent: true, opacity: 1.0, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ color: '#e8c07a', transparent: true, opacity: 0.32, depthWrite: false }),
       Math.max(1, spots.length),
     )
     lampPools.name = 'lamp-pools'

@@ -1,0 +1,20 @@
+import { chromium } from 'playwright'
+import { createServer } from 'vite'
+const server = await createServer({ configFile: '/work/city/vite.config.ts', root: '/work/city', logLevel: 'error' })
+await server.listen(4184)
+const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
+const errors = []
+const page = await browser.newPage({ viewport: { width: 1360, height: 860 } })
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+page.on('pageerror', (e) => errors.push(e.message))
+await page.goto('http://localhost:4184/?q=low', { waitUntil: 'networkidle' })
+await page.waitForTimeout(6000)
+await page.getByRole('tab', { name: /Stations/ }).click()
+await page.waitForTimeout(800)
+await page.fill('input[aria-label="Search stations in English or Marathi"]', 'bank')
+await page.waitForTimeout(2500)
+await page.screenshot({ path: '/work/scratch/merge-stations-search.png' })
+await page.close()
+await browser.close()
+await server.close()
+console.log(errors.length ? `console errors:\n${errors.join('\n')}` : 'console clean')

@@ -46,6 +46,21 @@ function assetUrl(path: string): string {
   return new URL(path, document.baseURI).href
 }
 
+// places.json stores places, landmarks and buildings as compact tuples:
+// place/landmark [name, mr, x, z, type], building [name, x, z, height, kind].
+function toPlaces(raw: unknown): RawPlace[] {
+  if (!Array.isArray(raw)) return []
+  return raw.map((e) => (Array.isArray(e)
+    ? { name: String(e[0]), mr: String(e[1] ?? ''), x: Number(e[2]), z: Number(e[3]), type: String(e[4] ?? '') }
+    : e as RawPlace))
+}
+function toBuildings(raw: unknown): RawBuilding[] {
+  if (!Array.isArray(raw)) return []
+  return raw.map((e) => (Array.isArray(e)
+    ? { name: String(e[0]), x: Number(e[1]), z: Number(e[2]), height: Number(e[3]), kind: Number(e[4] ?? 0) }
+    : e as RawBuilding))
+}
+
 async function getJson<T>(path: string): Promise<T | null> {
   // A file that never arrives is null, never a thrown error: the page keeps going.
   return fetchJson<T>(assetUrl(path))
@@ -89,9 +104,9 @@ export async function loadCityData(radius = 3, onProgress?: (loaded: number, tot
     metroCredit: metro?.credit ?? '',
     origin: index?.origin ?? FALLBACK_ORIGIN,
     counts: index?.counts ?? EMPTY_COUNTS,
-    places: places?.places ?? [],
-    landmarks: places?.landmarks ?? [],
-    buildings: places?.buildings ?? [],
+    places: toPlaces(places?.places),
+    landmarks: toPlaces(places?.landmarks),
+    buildings: toBuildings(places?.buildings),
     names: names ?? [],
     lines: metro?.lines ?? [],
     base: base ?? EMPTY_BASE,

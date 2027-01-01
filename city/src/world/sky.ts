@@ -32,7 +32,7 @@ export interface Palette {
 }
 
 const DAY = { sky: '#a9c8e0', zenith: '#4d84c4', haze: '#dfe6ea', sun: '#ffe9c6', hemiSky: '#bcd2e2', hemiGround: '#a89070' }
-const NIGHT = { sky: '#0d1930', zenith: '#060b18', haze: '#16263c', sun: '#aebcd8', hemiSky: '#2a3a58', hemiGround: '#1a2028' }
+const NIGHT = { sky: '#0d1930', zenith: '#060b18', haze: '#16263c', sun: '#aebcd8', hemiSky: '#2a3a58', hemiGround: '#2a211c' }
 const GOLD = { sky: '#f4c39a', zenith: '#7fa0c6', haze: '#f2d4b2', sun: '#ffc98a', hemiSky: '#d8b092', hemiGround: '#977a5e' }
 /** The warm horizon band of the orange theme: orange at the horizon, peach a little above it. */
 const GOLD_HORIZON = '#ff8e55'
@@ -59,14 +59,18 @@ export function paletteFor(simMs: number, lat: number, lon: number): Palette {
   const hemiSky = mixHex(DAY.hemiSky, NIGHT.hemiSky, night)
   const hemiGround = mixHex(DAY.hemiGround, NIGHT.hemiGround, night)
   const fog = haze.clone().lerp(sky, 0.4)
-  const horizon = new THREE.Color(GOLD_HORIZON).lerp(new THREE.Color('#1b2338'), night)
-  const horizonTop = new THREE.Color(GOLD_HORIZON_TOP).lerp(new THREE.Color('#131c30'), night)
+  // Night horizon keeps a faint warm city glow instead of going cold: the mass of lit
+  // buildings below the skyline, seen against the dark sky.
+  const horizon = new THREE.Color(GOLD_HORIZON).lerp(new THREE.Color('#3a2a20'), night)
+  const horizonTop = new THREE.Color(GOLD_HORIZON_TOP).lerp(new THREE.Color('#232030'), night)
   return {
     sky, zenith, haze, fog, sun, horizon, horizonTop,
     sunIntensity: THREE.MathUtils.lerp(2.55, 0.5, night),
-    hemiIntensity: THREE.MathUtils.lerp(0.46, 0.5, night),
+    hemiIntensity: THREE.MathUtils.lerp(0.46, 0.34, night),
     hemiSky, hemiGround,
-    ambient: THREE.MathUtils.lerp(0.2, 0.34, night),
+    // Slightly higher night ambient, warm from the ground: foreground masses read
+    // as deep warm brown instead of flat black.
+    ambient: THREE.MathUtils.lerp(0.2, 0.17, night),
     night, golden,
   }
 }

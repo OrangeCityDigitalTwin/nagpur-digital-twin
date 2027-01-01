@@ -31,10 +31,31 @@ L.cylinder('spire-1', 1.3, 1.4, (0, 0, 14.0), GOLD, verts=12)
 L.cylinder('spire-2', 0.9, 1.4, (0, 0, 15.4), GOLD, verts=10)
 L.cylinder('spire-3', 0.55, 1.2, (0, 0, 16.7), GOLD, verts=10)
 L.sphere('finial', 0.5, (0, 0, 17.8), GOLD, segments=10, rings=8)
+# Small umbrella (chhatri cap) over the finial: a shallow gold cone.
+import bpy
+bpy.ops.mesh.primitive_cone_add(vertices=14, radius1=1.5, radius2=0.05, depth=0.9, location=(0, 0, 17.2))
+umb = bpy.context.active_object
+umb.name = 'umbrella-cap'
+umb.data.materials.append(GOLD)
 # Dark entrance portal on the front (+Y) side, protruding past the drum, with a white frame.
 L.box('portal-frame', (6.0, 1.8, 5.6), (0, 11.5, 2.8), WHITE, bevel_width=0.08)
 L.box('portal', (4.2, 1.6, 4.6), (0, 11.5, 2.3), DARK, bevel_width=0.1)
+# Straight approach path from the gate to the portal, with a simple gate at the far end.
+L.box('path', (5.0, 34, 0.25), (0, 29, 0.125), BASE, bevel_width=0.03)
+for sx in (-3.0, 3.0):
+    L.box(f'gate-post-{int(sx)}', (0.9, 0.9, 5.0), (sx, 44.5, 2.5), WHITE, bevel_width=0.05)
+L.box('gate-lintel', (8.4, 1.1, 1.0), (0, 44.5, 5.4), WHITE, bevel_width=0.05)
+# Ring of colored prayer flags on slim poles around the plaza edge.
+FLAG_COLORS = ('#e04a3a', '#e8c338', '#3f6fb5', '#f2efe7', '#3f7a4d')
+for i in range(12):
+    a = math.pi * 2 * i / 12 + math.pi / 12
+    fx, fy = 19.5 * math.cos(a), 19.5 * math.sin(a)
+    L.cylinder(f'flag-pole-{i}', 0.09, 4.6, (fx, fy, 2.3), DARK, verts=6)
+    L.box(f'flag-cloth-{i}', (0.06, 1.6, 1.0), (fx, fy + (0.8 * math.cos(a + math.pi / 2)), 4.1),
+          L.material(f'flag-{i % 5}', FLAG_COLORS[i % 5], roughness=0.8))
+# Low lawn ring to read as a maintained site from far.
+L.cylinder('lawn', 21.5, 0.12, (0, 0, 0.06), L.material('lawn-green', '#5d7a44', roughness=0.9), verts=32)
 
 size = L.export('deekshabhoomi')
-assert size <= 400_000, f'deekshabhoomi.glb is {size} bytes, over the 400 kB limit'
+assert size <= 250_000, f'deekshabhoomi.glb is {size} bytes, over the 250 kB limit'
 L.preview('deekshabhoomi', cam_loc=(38, 36, 18), target=(0, 0, 8), samples=32)

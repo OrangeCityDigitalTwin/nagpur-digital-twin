@@ -175,20 +175,40 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, x: number, y: numb
     ctx.font = `600 ${px}px sans-serif`
     if (ctx.measureText(text).width <= maxWidth) break
   }
-  ctx.fillStyle = '#2b2620'
+  ctx.fillStyle = '#f7f4ec'
   ctx.fillText(text, x, y)
 }
 
-/** One atlas cell: white board, line-coloured band, station name in English and Marathi. */
+/** Traces a rounded-rectangle path, as on the real platform name boards. */
+function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath()
+  ctx.moveTo(x + r, y)
+  ctx.arcTo(x + w, y, x + w, y + h, r)
+  ctx.arcTo(x + w, y + h, x, y + h, r)
+  ctx.arcTo(x, y + h, x, y, r)
+  ctx.arcTo(x, y, x + w, y, r)
+  ctx.closePath()
+}
+
+/** One atlas cell: the real platform board — green rounded board, thin line-coloured
+ *  strips top and bottom, teal rim, white Devanagari over "Marathi • English". */
 function drawNameCell(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, name: string, nameMr: string, color: THREE.Color): void {
-  ctx.fillStyle = '#f7f4ec'
-  ctx.fillRect(x, y, w, h)
+  const pad = 12
+  ctx.fillStyle = '#1d7a4e'
+  roundedRect(ctx, x + pad, y + pad, w - 2 * pad, h - 2 * pad, 42)
+  ctx.fill()
+  ctx.lineWidth = 7
+  ctx.strokeStyle = '#39c1cf'
+  roundedRect(ctx, x + pad, y + pad, w - 2 * pad, h - 2 * pad, 42)
+  ctx.stroke()
   ctx.fillStyle = `#${color.getHexString()}`
-  ctx.fillRect(x, y, w, 16)
+  ctx.fillRect(x + pad + 18, y + pad + 12, w - 2 * pad - 36, 12)
+  ctx.fillRect(x + pad + 18, y + h - pad - 24, w - 2 * pad - 36, 12)
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  fitText(ctx, name, x + w / 2, y + h * 0.38, w - 40, 64)
-  if (nameMr !== '') fitText(ctx, nameMr, x + w / 2, y + h * 0.74, w - 40, 56)
+  const mr = nameMr !== '' ? nameMr : name
+  fitText(ctx, mr, x + w / 2, y + h * 0.40, w - 60, 60)
+  fitText(ctx, nameMr !== '' ? `${mr} • ${name}` : name, x + w / 2, y + h * 0.72, w - 60, 40)
 }
 
 /** Builds one deck segment with its pier, or a plain at-grade track slab. */
@@ -208,7 +228,7 @@ function addTrackPiece(ls: LineScene, geos: THREE.BufferGeometry[], midMetres: n
       inst.updateMatrixWorld(true)
       inst.traverse(obj => {
         const mesh = obj as THREE.Mesh
-        if (mesh.isMesh) geos.push(bakePart(mesh, meshColor(mesh, null)))
+        if (mesh.isMesh) geos.push(bakePart(mesh, meshColor(mesh, ls.color)))
       })
       return
     }
@@ -231,6 +251,13 @@ function addTrackPiece(ls: LineScene, geos: THREE.BufferGeometry[], midMetres: n
   slab.rotateY(yaw)
   slab.translate(tp.x, h - 0.5, tp.z)
   geos.push(colorize(slab, new THREE.Color('#d5ccbb')))
+  // Line-colour edge bands so even the at-grade track reads as orange or aqua.
+  for (const side of [-4.1, 4.1]) {
+    const band = new THREE.BoxGeometry(0.4, 0.25, segLen)
+    band.rotateY(yaw)
+    band.translate(tp.x + tp.tz * side, h + 0.02, tp.z - tp.tx * side)
+    geos.push(colorize(band, ls.color))
+  }
   for (const side of [-0.75, 0.75]) {
     const rail = new THREE.BoxGeometry(0.14, 0.16, segLen)
     rail.rotateY(yaw)

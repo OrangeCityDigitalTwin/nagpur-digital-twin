@@ -47,16 +47,23 @@ export function stationSigns(world: World, stations: StationInfo[]): { show(on: 
   const at = new Vector3()
   const right = new Vector3()
   const up = new Vector3()
+  const camDir = new Vector3()
+  const toAt = new Vector3()
   const near = (group.children as Sprite[]).map((sp) => ({ sp, d: 0 }))
   const off = world.onFrame(() => {
-    for (const n of near) n.d = world.camera.position.distanceTo(n.sp.position)
+    world.camera.getWorldDirection(camDir)
+    // distance from the camera to each sign, from its base position (the frame shift of the last
+    // frame must not leak into the sort order)
+    for (const n of near) n.d = world.camera.position.distanceTo(n.sp.userData.base as Vector3)
     near.sort((a, b) => a.d - b.d)
     // screen rectangles already placed, so a sign never lands on top of a nearer one
     const taken: { x0: number; x1: number; y0: number; y1: number }[] = []
     right.setFromMatrixColumn(world.camera.matrixWorld, 0)
     up.setFromMatrixColumn(world.camera.matrixWorld, 1)
     const tanHalf = Math.tan((world.camera.fov * Math.PI) / 360)
-    const aspect = Math.max(0.5, world.camera.aspect)
+    // The true aspect, not clamped: on a phone (aspect ~0.46) a clamped value
+    // underestimates the chip's NDC width and the edge clamp lets it hang off.
+    const aspect = Math.max(0.25, world.camera.aspect)
     const m = 0.02
     for (const { sp, d } of near) {
       sp.position.copy(sp.userData.base as Vector3)
@@ -67,8 +74,16 @@ export function stationSigns(world: World, stations: StationInfo[]): { show(on: 
       sp.scale.set(sp.userData.size[0] * h, sp.userData.size[1] * h, 1)
       // the anchor is the bottom middle, so the sign spans [cy, cy + H] above it
       at.copy(sp.position).project(world.camera)
-      const w = sp.scale.x / (d * tanHalf * aspect)
-      const hh = sp.scale.y / (d * tanHalf)
+      // The screen size of a camera-facing quad depends on the distance along the camera axis,
+      // not the straight-line distance: near the screen edge the two differ a lot, and using the
+      // straight distance made the computed rectangles smaller than the chips really are, so
+      // overlapping chips slipped through the check below and edge chips clipped.
+      toAt.subVectors(sp.position, world.camera.position)
+      const dAxial = Math.max(1, toAt.dot(camDir))
+      const w = sp.scale.x / (dAxial * tanHalf * aspect)
+      const hh = sp.scale.y / (dAxial * tanHalf)
+      // a sign shrinks to a colour chip near the horizon: hide it before it reads as a broken pixel
+      if (hh < 0.08) { sp.visible = false; continue }
       let cx = at.x
       let cy = at.y
       // a sign that would clip at a viewport edge is nudged back inside
@@ -76,19 +91,29 @@ export function stationSigns(world: World, stations: StationInfo[]): { show(on: 
       else if (cx - w / 2 < -1 + m) cx = -1 + m + w / 2
       if (cy + hh > 1 - m) cy = 1 - m - hh
       else if (cy < -1 + m) cy = -1 + m
-      // a sign that would cover a nearer one stays hidden, except the ones the trip or the tap cares about
-      const rect = { x0: cx - w / 2, x1: cx + w / 2, y0: cy, y1: cy + hh }
-      // on wide screens the panel covers the left of the view: a sign there is behind it, and the part that peeks out reads as a broken chip
-      sp.visible = sp.visible && !(aspect > 1 && rect.x1 > -1 && rect.x0 < -0.45)
-      if (!sp.visible) continue
+      let rect = { x0: cx - w / 2, x1: cx + w / 2, y0: cy, y1: cy + hh }
       // the gap grows with the chip, so two chips never touch or overlap even when they are wide
       const gap = Math.max(0.02, hh * 0.3)
-      sp.visible = focus.has(sp.userData.name as string) ||
-        !taken.some((t) => rect.x0 < t.x1 + gap && rect.x1 > t.x0 - gap && rect.y0 < t.y1 + gap && rect.y1 > t.y0 - gap)
+      const collides = (r: { x0: number; x1: number; y0: number; y1: number }): boolean =>
+        taken.some((t) => r.x0 < t.x1 + gap && r.x1 > t.x0 - gap && r.y0 < t.y1 + gap && r.y1 > t.y0 - gap)
+      // on wide screens the panel covers the left of the view: a sign there is behind it, and the part that peeks out reads as a broken chip
+      sp.visible = sp.visible && !(aspect > 1 && rect.x1 > -1 && rect.x0 < -0.45)
+      // a sign that would cover a nearer one is stacked right below it instead of vanishing, so a
+      // dense cluster keeps more names readable; only a sign that cannot stack anywhere stays hidden
+      if (sp.visible && !focus.has(sp.userData.name as string) && collides(rect)) {
+        const blocker = taken.find((t) => rect.x0 < t.x1 + gap && rect.x1 > t.x0 - gap && rect.y0 < t.y1 + gap && rect.y1 > t.y0 - gap)
+        const stacked = blocker && { x0: rect.x0, x1: rect.x1, y0: blocker.y0 - gap - hh, y1: blocker.y0 - gap }
+        if (stacked && stacked.y0 > -1 + m && !collides(stacked)) {
+          rect = stacked
+          cy = rect.y0
+        } else {
+          sp.visible = false
+        }
+      }
       if (!sp.visible) continue
       taken.push(rect)
-      sp.position.addScaledVector(right, (cx - at.x) * d * tanHalf * aspect)
-      sp.position.addScaledVector(up, (cy - at.y) * d * tanHalf)
+      sp.position.addScaledVector(right, (cx - at.x) * dAxial * tanHalf * aspect)
+      sp.position.addScaledVector(up, (cy - at.y) * dAxial * tanHalf)
       sp.material.opacity = d > 4000 ? (5000 - d) / 1000 : 1
     }
   })

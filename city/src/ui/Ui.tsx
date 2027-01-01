@@ -19,6 +19,7 @@ import { TicketSection } from './TicketSection'
 import { InfoCard } from './InfoCard'
 import type { CityData } from './stand-in/data'
 import { cityData } from './stand-in/data'
+import { loadLabels, type LabelEntry } from './lib/labels'
 import { describePlace } from './lib/notes'
 import { loadTickets, saveTickets, loadMarket, saveMarket, marketPrice, type Ticket, type MarketOffer } from './lib/store'
 import { stationSigns } from './stationSigns'
@@ -49,10 +50,11 @@ interface Props {
 export function Ui({ world, transit }: Props) {
   const [ready, setReady] = useState(false)
   const [data, setData] = useState<CityData | null>(null)
-  const [tab, setTab] = useState<Tab>('fares')
+  const [tab, setTab] = useState<Tab>('trip')
   const [fares, setFares] = useState<FareTable | null>(null)
   const [faresFailed, setFaresFailed] = useState(false)
   const [refs, setRefs] = useState<RefDoc | null>(null)
+  const [labels, setLabels] = useState<LabelEntry[] | null>(null)
   const [fareFrom, setFareFrom] = useState('Sitabuldi')
   const [fareTo, setFareTo] = useState('Airport')
   const [sheetExpanded, setSheetExpanded] = useState(() => !window.matchMedia('(max-width: 767px)').matches)
@@ -76,6 +78,7 @@ export function Ui({ world, transit }: Props) {
   const [toPick, setToPick] = useState<Spot | null>(null)
   const [trips, setTrips] = useState<Trip[] | null>(null)
   const [showTickets, setShowTickets] = useState(false)
+  const walkEnds = useRef<{ from: Spot; to: Spot } | null>(null)
   const [tickets, setTickets] = useState<Ticket[]>(() => loadTickets())
   const [offers, setOffers] = useState<MarketOffer[]>(() => loadMarket())
   const [gateFor, setGateFor] = useState<string | null>(null)
@@ -101,6 +104,7 @@ export function Ui({ world, transit }: Props) {
     void cityData().then((d) => { if (live) setData(d) })
     void loadFares().then((f) => { if (live) { setFares(f); setFaresFailed(!f) } })
     void loadReferences().then((r) => { if (live) setRefs(r) })
+    void loadLabels().then((l) => { if (live) setLabels(l) })
     return () => { live = false }
   }, [])
 
@@ -184,6 +188,13 @@ export function Ui({ world, transit }: Props) {
     if (m === 'orbit' || m === 'fly' || m === 'walk' || m === 'ride' || m === 'tour') {
       setMode(m)
       world.setMode(m)
+      // ride mode follows a train: without a follow target the camera would not move at all
+      if (m === 'ride') {
+        void Promise.all([world.ready, transit.ready]).then(() => {
+          const running = transit.trains()
+          if (running.length > 0) world.follow(running[0].object)
+        })
+      }
     }
     const at = q.get('at') ?? q.get('t')
     if (at && /^\d{1,2}:\d{2}$/.test(at)) {
@@ -195,7 +206,7 @@ export function Ui({ world, transit }: Props) {
     if (x !== null && z !== null && !Number.isNaN(Number(x)) && !Number.isNaN(Number(z))) {
       void world.ready.then(() => world.flyTo({ x: Number(x), z: Number(z) }, { seconds: 0.01 }))
     }
-  }, [world])
+  }, [world, transit])
 
   // keyboard: t/s/c/l tabs, / search, Esc close, +/- zoom (listed in the (i) dialog)
   useEffect(() => {
@@ -253,6 +264,34 @@ export function Ui({ world, transit }: Props) {
       const f = t.legs.length ? fares?.fare(t.legs[0].from.name, t.legs[t.legs.length - 1].to.name) : undefined
       return f === undefined ? t : { ...t, fare: f }
     })
+  }
+
+  /** What the planner was given: a station name passes through, a place or landmark becomes its point. */
+  function planSpot(name: string | Spot): Spot | string {
+    if (typeof name !== 'string') return name
+    const q = name.trim().toLowerCase()
+    if (!q || transit.stations.some((s) => s.name.toLowerCase() === q)) return name
+    const match = data ? [...data.places, ...data.landmarks].find((pl) => pl.name.toLowerCase() === q || pl.name.toLowerCase().includes(q)) : undefined
+    return match ? { x: match.x, z: match.z } : name
+  }
+
+  /** The same, always as a point: for the walk result and the fly-over of a walk. */
+  function pointOf(name: string | Spot): Spot | null {
+    if (typeof name !== 'string') return name
+    const q = name.trim().toLowerCase()
+    const st = transit.stations.find((s) => s.name.toLowerCase() === q)
+    if (st) return st.at
+    const match = data ? [...data.places, ...data.landmarks].find((pl) => pl.name.toLowerCase() === q || pl.name.toLowerCase().includes(q)) : undefined
+    return match ? { x: match.x, z: match.z } : null
+  }
+
+  /** A walk result when the two points are close enough to walk (100 m to 1.5 km). */
+  function withWalk(trips: Trip[], from: Spot | null, to: Spot | null, at: number): Trip[] {
+    if (!from || !to) return trips
+    const metres = Math.round(Math.hypot(to.x - from.x, to.z - from.z))
+    if (metres < 100 || metres > 1500) return trips
+    const minutes = Math.max(2, Math.round(metres / 80))   // about 5 km/h
+    return [{ legs: [], walkMetres: metres, departs: at, arrives: at + minutes * 60_000, fare: 0 }, ...trips]
   }
 
   function buyFare(a: string, b: string): void {
@@ -350,11 +389,19 @@ export function Ui({ world, transit }: Props) {
     world.setMode('orbit')
     setMode('orbit')
     setInCab(false)
+    if (trip.legs.length === 0) {
+      // a walk: fly over the two ends instead of the old "fly to Sitabuldi"
+      const ends = walkEnds.current
+      if (ends) {
+        await world.flyTo(ends.from, { distance: 240, pitch: 0.35, seconds: 1.2 })
+        await world.flyTo(ends.to, { distance: 240, pitch: 0.35, seconds: 1.4 })
+      }
+      return
+    }
     for (const leg of trip.legs) {
       await world.flyTo(leg.from.at, { distance: 260, pitch: 0.32, seconds: 1.4 })
       await world.flyTo(leg.to.at, { distance: 320, pitch: 0.3, seconds: Math.min(3.5, 1 + leg.stops * 0.4) })
     }
-    if (!trip.legs.length) await world.flyTo({ x: 0, z: 0 }, { distance: 420, seconds: 1 })
   }
 
   return (
@@ -443,7 +490,14 @@ export function Ui({ world, transit }: Props) {
               pickTarget={pickTarget}
               onPickTarget={setPickTarget}
               trips={trips}
-              onPlan={(f, t, at) => { setTrips(withFares(transit.plan(f, t, at))); setShowTickets(true); if (isPhone) setSheetExpanded(true) }}
+              onPlan={(f, t, at) => {
+                const pf = pointOf(f)
+                const pt = pointOf(t)
+                walkEnds.current = pf && pt ? { from: pf, to: pt } : null
+                setTrips(withWalk(withFares(transit.plan(planSpot(f), planSpot(t), at)), pf, pt, at))
+                setShowTickets(true)
+                if (isPhone) setSheetExpanded(true)
+              }}
               onSee={(trip) => { void seeTrip(trip) }}
               onBuy={buyTicket}
             />
@@ -468,9 +522,13 @@ export function Ui({ world, transit }: Props) {
         {tab === 'stations' && (
           <StationsTab
             stations={transit.stations}
+            labels={labels ?? undefined}
             simNow={simNow}
             refs={refs}
             onFly={(s) => { void world.flyTo(s.at, { distance: 300, pitch: 0.3, seconds: 1.2 }) }}
+            onFlyTo={(name, x, z) => { void world.flyTo({ x, z }, { distance: 260, pitch: 0.3, seconds: 1.2 }); setPicked({ kind: 'landmark', id: name, title: name, lines: [`Flown to ${name}.`], at: { x, z } }) }}
+            searchPlaces={(q) => world.searchPlaces?.(q) ?? []}
+            onPlace={(p) => { void world.flyTo(p.at, { distance: 320, pitch: 0.3, seconds: 1.2 }) }}
             onDepartures={(id, count) => transit.departures(id, count)}
             onFares={(name) => { setFareFrom(name); setTab('fares'); setSheetExpanded(true) }}
           />
@@ -479,6 +537,7 @@ export function Ui({ world, transit }: Props) {
           <CityTab
             data={data}
             refs={refs}
+            stations={transit.stations}
             onFly={(spot, title) => {
               void world.flyTo(spot, { distance: 320, pitch: 0.32, seconds: 1.4 })
               const match = data ? [...data.places, ...data.landmarks].find((pl) => pl.name === title) : undefined
