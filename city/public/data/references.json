@@ -12,6 +12,16 @@
    "accessed": "2027-01-01"
   },
   {
+   "id": "osm-labels",
+   "title": "Names of places, shops, hospitals, schools, parks and sights",
+   "publisher": "OpenStreetMap contributors",
+   "url": "https://www.openstreetmap.org/copyright",
+   "licence": "ODbL 1.0",
+   "use": "2,179 name signs in the city; homes and doctors' rooms are left out",
+   "dataDate": "2027-01-01",
+   "accessed": "2027-01-01"
+  },
+  {
    "id": "overture",
    "title": "Overture Maps, buildings, release 2026-12-16.0",
    "publisher": "Overture Maps Foundation",
@@ -191,6 +201,13 @@
    "ref": "overture",
    "asOf": "2026-12-16",
    "note": "Heights are estimated for nearly all of them"
+  },
+  {
+   "id": "labels",
+   "label": "Named places shown with signs",
+   "value": 2179,
+   "ref": "osm-labels",
+   "asOf": "2027-01-01"
   }
  ]
 }
