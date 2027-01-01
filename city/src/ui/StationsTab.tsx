@@ -69,20 +69,12 @@ export function StationsTab({ stations, labels, simNow, refs, onFly, onFlyTo, on
       {/* departures first, so a pick is never buried under the long list */}
       {selected && (
         <div>
-          <div className="ui-section-title">Next departures · {selected.name}</div>
-          {(() => {
-            const factId = selected.line === 'aqua' ? 'aqua-length' : 'orange-length'
-            const fact = refs?.facts.find((f) => f.id === factId)
-            if (!fact) return null
-            return (
-              <div style={{ fontSize: 12, marginBottom: 4 }}>
-                {fact.label}: {fact.value} <SourceMark doc={refs} id={fact.ref} compact />
-                <button type="button" className="ui-btn" style={{ marginLeft: 6, padding: '3px 9px', fontSize: 12 }} onClick={() => onFares(selected.name)}>
-                  Fares from here
-                </button>
-              </div>
-            )
-          })()}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <span className="ui-section-title">Next departures · {selected.name}</span>
+            <button type="button" className="ui-btn" style={{ padding: '3px 9px', fontSize: 12 }} onClick={() => onFares(selected.name)}>
+              Fares from here
+            </button>
+          </div>
           {deps.length === 0 && <div className="ui-muted">Service has ended for today.</div>}
           {deps.map((d, i) => (
             <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 2px', fontSize: 13.5 }}>
@@ -92,6 +84,17 @@ export function StationsTab({ stations, labels, simNow, refs, onFly, onFlyTo, on
               <span className="ui-muted" title={`Load ${Math.round(d.load * 100)}%`}>{crowd(d.load)}</span>
             </div>
           ))}
+          {(() => {
+            // the line's length and station count, as a quiet caption under the departures
+            const factId = selected.line === 'aqua' ? 'aqua-length' : 'orange-length'
+            const fact = refs?.facts.find((f) => f.id === factId)
+            if (!fact) return null
+            return (
+              <div className="ui-muted" style={{ fontSize: 11.5, marginTop: 2 }}>
+                {fact.label}: {fact.value} <SourceMark doc={refs} id={fact.ref} compact />
+              </div>
+            )
+          })()}
         </div>
       )}
       <input

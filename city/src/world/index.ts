@@ -29,7 +29,7 @@ interface PlacesData {
 }
 
 interface MetroFile {
-  lines: { stations: { x: number; z: number }[] }[]
+  lines: { stations: { name: string; x: number; z: number }[] }[]
 }
 
 const KIND_LABELS = ['House', 'Flats', 'Commercial', 'Civic', 'Industrial', 'Religious', 'Station', 'Roof']
@@ -442,7 +442,15 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       pendingModels.push({ spot, file, tried: false })
     }
     // Name signs come from labels.json: real OSM names with a kind and a rank.
-    labelRows = mergeDuplicateNames(parseLabels(labelsFile))
+    // Metro stations get their sign from the station UI, so their place pills
+    // (and any pill named after them, e.g. "Sitabuldi (Aqua Line)") are left out.
+    const metroNames = new Set<string>(
+      (metroFile?.lines ?? []).flatMap((l) => l.stations.map((s) => s.name.toLowerCase())),
+    )
+    labelRows = mergeDuplicateNames(parseLabels(labelsFile)).filter((r) => {
+      const base = r.name.split('(')[0].trim().toLowerCase()
+      return !metroNames.has(base) && !metroNames.has(r.name.toLowerCase())
+    })
     stationSpots = (metroFile?.lines ?? []).flatMap((l) => l.stations.map((s) => ({ x: s.x, z: s.z })))
     applyLayers()
     // Tour stops: landmarks spread across the city.
@@ -497,6 +505,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
           }
         },
         stationSpots: () => stationSpots,
+        viewport: () => ({ w: renderer.domElement.clientWidth || 1280, h: renderer.domElement.clientHeight || 800 }),
       },
       labelRows,
     )

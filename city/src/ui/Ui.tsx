@@ -36,6 +36,12 @@ function newId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
 
+/** The world names the loading pill after the nearest place; a nameless tuple in
+ *  places.json once printed "null" there, so fall back to a plain word. */
+function loadLabel(label: string): string {
+  return label.includes('near null') ? label.replace('near null', 'near the city') : label
+}
+
 // midnight UTC of today: sim time is an epoch ms, and Nagpur minutes are shown as UTC+5:30
 function utcMidnightMs(): number {
   const d = new Date()
@@ -427,7 +433,7 @@ export function Ui({ world, transit }: Props) {
           <div className="ui-loadline-bar" aria-hidden="true">
             <div style={{ width: `${Math.round((progress.loaded / Math.max(1, progress.total)) * 100)}%` }} />
           </div>
-          <span>{progress.label}</span>
+          <span>{loadLabel(progress.label)}</span>
         </div>
       )}
 

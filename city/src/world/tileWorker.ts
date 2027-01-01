@@ -117,7 +117,7 @@ function generateTrees(roads: RoadInput[], seed: number): TreeInput[] {
   const rnd = mulberry(seed)
   for (const road of roads) {
     if (road.pts.length < 2) continue
-    const spacing = road.cls >= 3 ? 11 : 16
+    const spacing = road.cls >= 3 ? 9 : 12
     const off = road.width / 2 + 2.2
     for (let i = 0; i + 1 < road.pts.length && trees.length < 240; i++) {
       const p = road.pts[i], q = road.pts[i + 1]
@@ -131,7 +131,7 @@ function generateTrees(roads: RoadInput[], seed: number): TreeInput[] {
         for (const side of [1, -1]) {
           const cx = p[0] + ux * t + nx * side * off
           const cz = p[1] + uz * t + nz * side * off
-          if (!blocked(cx, cz) && rnd() < 0.85) trees.push({ x: cx, z: cz, seed: rnd() })
+          if (!blocked(cx, cz) && rnd() < 0.95) trees.push({ x: cx, z: cz, seed: rnd() })
         }
         t += spacing + rnd() * 6
       }

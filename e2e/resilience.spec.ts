@@ -13,6 +13,10 @@ const dataDir = join(here, '..', 'city', 'public', 'data')
 const modelDir = join(here, '..', 'city', 'public', 'models')
 
 test('the page still starts with every data file and model taken away in turn', async ({ page }) => {
+  // 30 sequential page loads on software rendering take ~5 minutes, right at the
+  // 300 s default; the round-13-c merge (bigger models, more scene detail) pushed
+  // it over. Give the loop real headroom instead of racing the timeout.
+  test.setTimeout(600_000)
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
 

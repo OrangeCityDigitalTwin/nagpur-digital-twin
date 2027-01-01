@@ -45,14 +45,14 @@ const HEAD_OFFSET: Record<VehicleKind, [number, number, number]> = {
   bus: [0, 1.0, -5.3],
 }
 /** Cap on the fleet so the draw and CPU cost stay small. */
-const FLEET_CAP = 760
+const FLEET_CAP = 900
 /** Vehicles and people are only drawn within this distance of the camera. */
 const NEAR_RADIUS = 1100
 /** Street lamps: one post every this many metres of major street, capped. */
 const LAMP_STEP = 15
 const LAMP_CAP = 240
 /** People on the footpaths, capped so the frame stays light. */
-const PEOPLE_CAP = 560
+const PEOPLE_CAP = 720
 /** Bus stops every this many metres along a street, first one this far in. */
 const BUS_STOP_STEP = 380
 const BUS_STOP_START = 140
@@ -270,7 +270,7 @@ function streetDensity(road: RoadGeo, rec: RoadRec): number {
   const tier = d < 500 ? 0 : d < 1500 ? 1 : d < 3500 ? 2 : 3
   // The fleet cap is spent near the centre first, so the opening view of the
   // city centre needs a higher density here or its streets read empty.
-  const count = tier === 0 ? 18 : tier === 1 ? 10 : tier === 2 ? 4 : 2
+  const count = tier === 0 ? 26 : tier === 1 ? 12 : tier === 2 ? 4 : 2
   return count + (rec.class <= 1 ? 2 : rec.class === 2 ? 1 : 0)
 }
 
@@ -448,7 +448,7 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera, sta
       if (people.length >= PEOPLE_CAP) break
       const mid = roads[ri].points[Math.floor(roads[ri].points.length / 2)]
       const d = Math.hypot(mid[0], mid[1])
-      const count = d < 500 ? 14 : d < 1500 ? 7 : d < 3500 ? 4 : 2
+      const count = d < 500 ? 22 : d < 1500 ? 10 : d < 3500 ? 4 : 2
       for (let k = 0; k < count && people.length < PEOPLE_CAP; k++) {
         const seed = deterministic(ri * 31 + k * 7)
         people.push({
@@ -492,7 +492,7 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera, sta
         const d = Math.hypot(road.points[i][0] - st.x, road.points[i][1] - st.z)
         if (d < bestPoint) { bestPoint = d; sAt = road.cum[i] }
       }
-      for (let k = 0; k < 9 && people.length < PEOPLE_CAP; k++) {
+      for (let k = 0; k < 14 && people.length < PEOPLE_CAP; k++) {
         const seed = deterministic(Math.round(st.x) * 13 + Math.round(st.z) * 7 + k * 5)
         people.push({
           road: ri,
@@ -501,6 +501,21 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera, sta
           speed: 0.9 + seed * 0.4,
           side: k % 3 === 0 ? -1 : 1,
         })
+      }
+      // Crossing crowds at both junctions of that street, so the entrances
+      // read busy at the crossing as well as on the footpath.
+      for (const end of [0, 1]) {
+        const base = end === 0 ? 4 : road.len - 4
+        for (let k = 0; k < 5 && people.length < PEOPLE_CAP; k++) {
+          const seed = deterministic(Math.round(st.x) * 11 + end * 3 + k * 5)
+          people.push({
+            road: ri,
+            s: base + (seed - 0.5) * 10,
+            dir: k % 2 === 0 ? 1 : -1,
+            speed: 0.8 + seed * 0.3,
+            side: k % 2 === 0 ? 1 : -1,
+          })
+        }
       }
     }
     if (people.length === 0) return

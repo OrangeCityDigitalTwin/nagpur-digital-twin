@@ -60,7 +60,7 @@ export function FaresTab({ table, failed, from, to, refs, onFrom, onTo, onBuy }:
         ))}
       </div>
       <div className="ui-muted" style={{ fontSize: 11.5 }}>
-        Play tickets, no real money. Fares: open GTFS feed, {feedDateLabel()}, <SourceMark doc={refs} id="gtfs" compact /> (<a href="references.html#gtfs">licence and date</a>), not official. <a href={CHART} target="_blank" rel="noreferrer">Official fare chart</a>
+        Play tickets, no real money. Fares come from an open GTFS feed, {feedDateLabel()}, not official. <SourceMark doc={refs} id="gtfs" compact /> · <a href={CHART} target="_blank" rel="noreferrer">Official fare chart</a>
       </div>
     </div>
   )

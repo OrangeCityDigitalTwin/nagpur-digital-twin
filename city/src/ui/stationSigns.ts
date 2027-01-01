@@ -2,8 +2,9 @@
  * Name signs above the metro stations, in the colour of their line. A station that
  * belongs to two lines (an interchange) gets one sign with both colours split down
  * the middle. Beyond the readable distance the text chip is replaced by a small round
- * marker in the line colour(s). When two signs would overlap, the nearer one stays and
- * the other moves above it; if there is no room above, it fades out.
+ * marker in the line colour(s). No chip grows past 180 px on screen (130 px on a
+ * phone) and none shows closer than 40 m. When two signs would overlap, the nearer
+ * one stays and the other moves above it; if there is no room above, it fades out.
  */
 import { CanvasTexture, Group, Sprite, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three'
 import type { StationInfo, World } from '../contract'
@@ -15,8 +16,36 @@ const LINE_COLORS: Record<string, string> = { orange: '#f97316', aqua: '#06b6d4'
 const READABLE_PX = 30
 /** The round marker keeps this fraction of the screen height, whatever the distance. */
 const DOT_NDC = 0.022
-/** Keep signs this far from the viewport edge. */
-const EDGE = 0.02
+/** Keep signs this many pixels from the viewport edge. */
+const EDGE = 10
+/** Closer than this, a sign would tower over the whole view, so it stays hidden. */
+const NEAR = 40
+
+/**
+ * The screen rectangles the DOM chrome covers: the Explore and time card row, the right
+ * rail and the credit corner on desktop, the streaming pill and the collapsed bottom sheet
+ * on phones. A sign that would sit behind one of these moves out from under it, or fades;
+ * the world's label pills read the same list, so they stay clear of the chrome too.
+ */
+function chromeRects(vw: number, vh: number): ScreenRect[] {
+  const up = (px: number): number => (2 * px) / vh
+  const across = (px: number): number => (2 * px) / vw
+  const phone = vw <= 767
+  const rects: ScreenRect[] = [
+    // the top row: on phones Explore and the time card span the full width, and the
+    // streaming pill sits under them; on desktop only the right corner is covered.
+    phone
+      ? { x0: -1, x1: 1, y0: 1 - up(88), y1: 1 }
+      : { x0: 1 - across(410), x1: 1, y0: 1 - up(66), y1: 1 },
+  ]
+  if (phone) {
+    rects.push({ x0: -1, x1: 1, y0: -1, y1: -1 + up(124) }) // the collapsed bottom sheet
+  } else {
+    rects.push({ x0: 1 - across(64), x1: 1, y0: -up(170), y1: up(170) }) // the right rail
+    rects.push({ x0: 1 - across(330), x1: 1, y0: -1, y1: -1 + up(70) }) // the credit corner
+  }
+  return rects
+}
 
 interface SignEntry {
   chip: Sprite
@@ -101,10 +130,12 @@ export function stationSigns(world: World, stations: StationInfo[]): { show(on: 
   }
   const entries: SignEntry[] = []
   for (const [name, info] of byName) {
-    const chip = new Sprite(new SpriteMaterial({ transparent: true, depthWrite: false, fog: false, toneMapped: false }))
+    // depthTest off, like the label pills: a chip sliced in half by a nearer building
+    // reads as a clipped sign, so it draws over the scene instead
+    const chip = new Sprite(new SpriteMaterial({ transparent: true, depthWrite: false, depthTest: false, fog: false, toneMapped: false }))
     chip.center.set(0.5, 0)
     chip.raycast = () => undefined
-    const dot = new Sprite(new SpriteMaterial({ transparent: true, depthWrite: false, fog: false, toneMapped: false }))
+    const dot = new Sprite(new SpriteMaterial({ transparent: true, depthWrite: false, depthTest: false, fog: false, toneMapped: false }))
     dot.center.set(0.5, 0.5)
     dot.raycast = () => undefined
     const base = new Vector3(info.at.x, world.heightAt(info.at) + 34, info.at.z)
@@ -144,8 +175,10 @@ export function stationSigns(world: World, stations: StationInfo[]): { show(on: 
     // frame must not leak into the sort order)
     for (const e of entries) e.d = world.camera.position.distanceTo(e.base)
     entries.sort((a, b) => a.d - b.d)
-    // screen rectangles already placed, so a sign never lands on top of a nearer one
-    const taken: ScreenRect[] = []
+    // screen rectangles already placed, so a sign never lands on top of a nearer one;
+    // the DOM chrome counts as taken from the start, so no sign hides behind it
+    const el = world.renderer.domElement
+    const taken: ScreenRect[] = chromeRects(el.clientWidth || 1360, el.clientHeight || 860)
     chipRects.list = taken
     right.setFromMatrixColumn(world.camera.matrixWorld, 0)
     up.setFromMatrixColumn(world.camera.matrixWorld, 1)
@@ -153,19 +186,38 @@ export function stationSigns(world: World, stations: StationInfo[]): { show(on: 
     // The true aspect, not clamped: on a phone (aspect ~0.46) a clamped value
     // underestimates the chip's NDC width and the edge clamp lets it hang off.
     const aspect = Math.max(0.25, world.camera.aspect)
-    const m = EDGE
+    const clientH = world.renderer.domElement.clientHeight || 900
+    const clientW = world.renderer.domElement.clientWidth || 1400
+    // The edge margin in pixels (10), per axis. An NDC margin of 0.02 is only ~4 px on a
+    // 390 px phone, which reads as a chip stuck to the screen edge; 20/clientW is 10 px.
+    const m = (2 * EDGE) / clientW
+    const my = (2 * EDGE) / clientH
+    // (2*EDGE/clientW is EDGE pixels in NDC x, since 1 NDC unit is clientW/2 px.)
+    // The DOM control row at the top of the screen (Explore + time card, full width on a
+    // phone): a sign that would hide under it is nudged just below it instead.
+    const rowTop = 1 - (2 * (clientW < 700 ? 100 : 70)) / clientH
+    const rowLeft = clientW < 700 ? -1 : 1 - (2 * 350) / clientW
+    const widthCap = clientW < 700 ? 130 : 180
     for (const e of entries) {
       e.chip.position.copy(e.base)
       e.dot.position.copy(e.base)
+      // A sign closer than 40 m would tower over the whole view, so it stays hidden.
+      if (e.d < NEAR) { e.chip.visible = false; e.dot.visible = false; continue }
       at.copy(e.chip.position).project(world.camera)
       const inFront = at.z < 1 && e.d < 5000
       toBase.subVectors(e.base, world.camera.position)
       const dAxial = Math.max(1, toBase.dot(camDir))
-      const px = Math.min(160, Math.max(9, e.d * 0.042))
+      let px = Math.min(160, Math.max(9, e.d * 0.042))
       // The chip's size on screen: the world size px at distance dAxial fills px / (dAxial * tanHalf)
       // of the viewport height, so px * height / (2 * dAxial * tanHalf) pixels. Below the readable
       // threshold the text is an unreadable ribbon, so the sign becomes a round marker.
-      const chipPx = (px * (world.renderer.domElement.clientHeight || 900)) / (2 * dAxial * tanHalf)
+      let chipPx = (px * clientH) / (2 * dAxial * tanHalf)
+      // The chip's on-screen width never passes the cap: 180 px on desktop, 130 px on a phone.
+      const widthPx = chipPx * e.size[0]
+      if (widthPx > widthCap) {
+        px *= widthCap / widthPx
+        chipPx *= widthCap / widthPx
+      }
       const chipMode = inFront && chipPx >= READABLE_PX
       e.chip.visible = chipMode
       e.dot.visible = inFront && !chipMode
@@ -184,8 +236,9 @@ export function stationSigns(world: World, stations: StationInfo[]): { show(on: 
         // a sign that would clip at a viewport edge is nudged back inside
         if (cx + w / 2 > 1 - m) cx = 1 - m - w / 2
         else if (cx - w / 2 < -1 + m) cx = -1 + m + w / 2
-        if (cy + hh > 1 - m) cy = 1 - m - hh
-        else if (cy < -1 + m) cy = -1 + m
+        if (cy + hh > 1 - my) cy = 1 - my - hh
+        else if (cy < -1 + my) cy = -1 + my
+        if (cy + hh > rowTop && cx + w / 2 > rowLeft) cy = rowTop - hh
         rect = { x0: cx - w / 2, x1: cx + w / 2, y0: cy, y1: cy + hh }
         // On wide screens the panel covers the left of the view: a sign there is behind it.
         if (aspect > 1 && rect.x1 > -1 && rect.x0 < -0.45) { e.chip.visible = false; e.dot.visible = false; continue }
@@ -196,22 +249,30 @@ export function stationSigns(world: World, stations: StationInfo[]): { show(on: 
         const hh = DOT_NDC
         if (cx + w / 2 > 1 - m) cx = 1 - m - w / 2
         else if (cx - w / 2 < -1 + m) cx = -1 + m + w / 2
-        if (cy + hh / 2 > 1 - m) cy = 1 - m - hh / 2
-        else if (cy - hh / 2 < -1 + m) cy = -1 + m + hh / 2
+        if (cy + hh / 2 > 1 - my) cy = 1 - my - hh / 2
+        else if (cy - hh / 2 < -1 + my) cy = -1 + my + hh / 2
+        if (cy + hh / 2 > rowTop && cx + w / 2 > rowLeft) cy = rowTop - hh / 2
         rect = { x0: cx - w / 2, x1: cx + w / 2, y0: cy - hh / 2, y1: cy + hh / 2 }
         e.dot.scale.set(DOT_NDC * dAxial * tanHalf, DOT_NDC * dAxial * tanHalf, 1)
         if (aspect > 1 && rect.x1 > -1 && rect.x0 < -0.45) { e.chip.visible = false; e.dot.visible = false; continue }
         shown = e.dot
       }
-      // The nearer sign stays; one that would cover it moves above it, or fades out.
+      // The nearer sign stays; one that would cover it moves above it, then below it, or fades out.
       if (!focus.has(e.name)) {
         const blocker = collides(rect)
         if (blocker !== undefined) {
-          const gap = Math.max(0.02, (rect.y1 - rect.y0) * 0.3)
-          const stacked = { x0: rect.x0, x1: rect.x1, y0: blocker.y1 + gap, y1: blocker.y1 + gap + (rect.y1 - rect.y0) }
-          if (stacked.y1 <= 1 - m && collides(stacked) === undefined) {
-            rect = stacked
-          } else {
+          const h = rect.y1 - rect.y0
+          const gap = Math.max(0.02, h * 0.3)
+          // stack above or below the blocker, keeping every edge inside the viewport
+          // (HEAD's edge check), but stacking above can push a sign back under the DOM
+          // control row; then it stacks below instead (incoming check).
+          const stacked = { x0: rect.x0, x1: rect.x1, y0: blocker.y1 + gap, y1: blocker.y1 + gap + h }
+          const under = { x0: rect.x0, x1: rect.x1, y0: blocker.y0 - gap - h, y1: blocker.y0 - gap }
+          const aboveOk = stacked.y0 >= -1 + my && stacked.y1 <= 1 - my && (stacked.y1 <= rowTop || rect.x1 <= rowLeft) && collides(stacked) === undefined
+          const belowOk = under.y0 >= -1 + my && under.y1 <= 1 - my && collides(under) === undefined
+          if (aboveOk) rect = stacked
+          else if (belowOk) rect = under
+          else {
             shown.visible = false
             continue
           }

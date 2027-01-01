@@ -1,7 +1,8 @@
 /** Tidy name signs from labels.json: a small icon and a colour per kind, a view
- *  range per importance rank, at most 40 signs at once (18 on a phone), never
- *  covering each other or the station signs. Duplicate names within 300 m are
- *  merged into one sign. */
+ *  range per importance rank, at most 12 signs at once (6 on a phone), never
+ *  covering each other or the station signs. Signs closer than 40 m stay hidden
+ *  and none grows past 180 px on screen (130 px on a phone). Duplicate names
+ *  within 300 m are merged into one sign. */
 import { CanvasTexture, Group, Sprite, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three'
 import type { PerspectiveCamera, Scene } from 'three'
 import type { Spot } from '../contract'
@@ -22,10 +23,28 @@ interface LabelHost {
   onFrame(fn: () => void): () => void
   /** The metro station spots, so a label never lands on a station sign. */
   stationSpots(): Spot[]
+  /** The viewport size in pixels, so on-screen sizes can be capped. */
+  viewport(): { w: number; h: number }
 }
 
 /** Rank 1 is seen from farthest, rank 4 only from close by. */
-const RANK_RANGE: Record<number, number> = { 1: 6500, 2: 2500, 3: 1000, 4: 350 }
+const RANK_RANGE: Record<number, number> = { 1: 3500, 2: 1500, 3: 650, 4: 300 }
+
+/** Sort penalty: when the sign cap is reached, sights, parks, markets and colleges
+ *  win over hospitals, pharmacies and ATMs, so the far ones drop first. */
+const KIND_PREFER: Record<string, number> = {
+  sight: 0, park: 0, college: 0, school: 0, food: 0, shop: 0,
+  worship: 400, public: 400, hotel: 400, rail: 400, area: 500, water: 600,
+  bus: 900, bank: 1100, building: 1200, atm: 1800, fuel: 1800, pharmacy: 2200, hospital: 3000,
+}
+
+/** Keeps a sign name short enough to stay inside the on-screen width cap. */
+function fitName(name: string): string {
+  if (name.length <= 16) return name
+  const cut = name.slice(0, 16)
+  const sp = cut.lastIndexOf(' ')
+  return (sp >= 6 ? cut.slice(0, sp) : cut) + '…'
+}
 
 interface KindStyle { bg: string; icon: string }
 
@@ -82,23 +101,44 @@ export function mergeDuplicateNames(rows: LabelRow[]): LabelRow[] {
 interface Rect { x0: number; x1: number; y0: number; y1: number }
 
 function overlaps(a: Rect, b: Rect): boolean {
-  const gap = 0.015
+  const gap = 0.03
   return a.x0 < b.x1 + gap && a.x1 > b.x0 - gap && a.y0 < b.y1 + gap && a.y1 > b.y0 - gap
 }
 
+/** Edges of the DOM chrome (left panel, top bar, folded bottom sheet, right button column)
+ *  in NDC, so a pill that straddles one is hidden instead of being cut in half by it. */
+function chromeEdge(vp: { w: number; h: number }, phone: boolean): Rect[] {
+  const out: Rect[] = []
+  // The top row of DOM controls: a full-width strip on phones, but on desktop only the
+  // Explore + time card cluster at the top right (the middle of the top edge is empty sky).
+  if (phone) out.push({ x0: -1, x1: 1, y0: 1 - (2 * 100) / vp.h, y1: 1 })
+  else out.push({ x0: 1 - (2 * 350) / vp.w, x1: 1, y0: 1 - (2 * 70) / vp.h, y1: 1 })
+  // The folded bottom sheet covers the bottom of a phone screen; desktop has no bottom bar.
+  if (phone) out.push({ x0: -1, x1: 1, y0: -1, y1: -1 + (2 * 115) / vp.h })
+  // The left panel on desktop and the zoom/locate button column on both.
+  if (!phone) out.push({ x0: -1, x1: -1 + (2 * 356) / vp.w, y0: -1, y1: 1 })
+  out.push({ x0: 1 - (2 * (phone ? 64 : 60)) / vp.w, x1: 1, y0: -1, y1: 1 })
+  return out
+}
+
 /** The on-screen rectangles of the station signs, so labels never cover them. */
-function stationRects(host: LabelHost, cam: PerspectiveCamera, tanHalf: number, aspect: number): Rect[] {
+function stationRects(host: LabelHost, cam: PerspectiveCamera, tanHalf: number, aspect: number, vp: { w: number; h: number }): Rect[] {
   const out: Rect[] = []
   const v = new Vector3()
   for (const s of host.stationSpots()) {
     v.set(s.x, 30, s.z)
     const d = cam.position.distanceTo(v)
+    if (d < 40) continue // station signs closer than 40 m stay hidden (stationSigns.ts)
     v.project(cam)
     if (v.z >= 1 || v.z <= -1) continue
-    // The station sign is 9 to 160 pixels tall on screen (stationSigns.ts), anchored at its bottom.
+    // The station sign is 9 to 160 pixels tall on screen (stationSigns.ts), anchored at its bottom,
+    // and its width never passes the on-screen cap (130 px on a phone, 180 px on desktop).
     const px = Math.min(160, Math.max(9, d * 0.042))
-    const hh = px / Math.max(1, d * tanHalf)
-    const hw = (hh * 1.8) / aspect
+    let hh = px / Math.max(1, d * tanHalf)
+    const widthPx = (px * vp.h / (2 * Math.max(1, d * tanHalf))) * 3.0
+    const wCap = vp.w < 700 ? 130 : 180
+    if (widthPx > wCap) hh *= wCap / widthPx
+    const hw = (hh * 3.0) / aspect
     out.push({ x0: v.x - hw, x1: v.x + hw, y0: v.y, y1: v.y + hh })
   }
   return out
@@ -237,8 +277,9 @@ function makeSign(row: LabelRow): Sprite {
   const g = c.getContext('2d')!
   const nameFont = '700 36px "Noto Sans", "Noto Sans Devanagari", system-ui, sans-serif'
   const mrFont = '600 26px "Noto Sans Devanagari", "Noto Sans", system-ui, sans-serif'
+  const name = fitName(row.name)
   g.font = nameFont
-  const wName = g.measureText(row.name).width
+  const wName = g.measureText(name).width
   g.font = mrFont
   const wMr = row.nameMr ? g.measureText(row.nameMr).width : 0
   const padL = 16, iconBox = 32, gap = 14, padR = 20
@@ -255,7 +296,7 @@ function makeSign(row: LabelRow): Sprite {
   g.textAlign = 'left'
   g.textBaseline = 'middle'
   g.font = nameFont
-  g.fillText(row.name, padL + iconBox + gap, row.nameMr ? 34 : c.height / 2)
+  g.fillText(name, padL + iconBox + gap, row.nameMr ? 34 : c.height / 2)
   if (row.nameMr) {
     g.font = mrFont
     g.fillText(row.nameMr, padL + iconBox + gap, 70)
@@ -264,6 +305,9 @@ function makeSign(row: LabelRow): Sprite {
   map.colorSpace = SRGBColorSpace
   const sp = new Sprite(new SpriteMaterial({ map, transparent: true, depthWrite: false, depthTest: false, fog: false, toneMapped: false }))
   sp.userData.size = [c.width / 150, c.height / 150]
+  // The name font size as a fraction of the canvas height, so the on-screen text size in pixels
+  // can be checked against the 11 px readability floor.
+  sp.userData.textRatio = 36 / c.height
   sp.raycast = () => undefined
   return sp
 }
@@ -279,17 +323,24 @@ export function placeLabels(host: LabelHost, rows: LabelRow[]): { show(on: boole
     const cam = host.camera
     const tanHalf = Math.tan((cam.fov * Math.PI) / 360)
     const aspect = Math.max(0.5, cam.aspect)
-    const cap = cam.aspect < 0.9 ? 18 : 40
+    const vp = host.viewport()
+    const phone = cam.aspect < 0.9
+    const edges = chromeEdge(vp, phone)
+    const cap = phone ? 6 : 12
+    const widthCap = phone ? 130 : 180
     // The station signs first, so a label never lands on top of one. When the station signs are
     // active, their actually-placed rectangles (after stacking and dot replacement) are used, so a
     // label never covers a sign that was moved away from its base position.
-    const taken = chipRects.list.length > 0 ? chipRects.list.slice() : stationRects(host, cam, tanHalf, aspect)
+    const taken = chipRects.list.length > 0 ? chipRects.list.slice() : stationRects(host, cam, tanHalf, aspect, vp)
     for (const e of entries) e.d = cam.position.distanceTo(e.pos)
-    entries.sort((a, b) => a.d - b.d)
+    // Nearest first, but when the cap is reached, hospitals and pharmacies give way to
+    // sights, parks, markets and colleges.
+    const score = (e: (typeof entries)[number]): number => e.d + (KIND_PREFER[e.row.kind] ?? 300)
+    entries.sort((a, b) => score(a) - score(b))
     let shown = 0
     for (const e of entries) {
       const range = RANK_RANGE[e.row.rank] ?? RANK_RANGE[1]
-      if (e.d > range) { if (e.sp) e.sp.visible = false; continue }
+      if (e.d < 40 || e.d > range) { if (e.sp) e.sp.visible = false; continue }
       if (shown >= cap) { if (e.sp) e.sp.visible = false; continue }
       at.copy(e.pos).project(cam)
       if (at.z >= 1 || at.z <= -1 || Math.abs(at.x) > 1.15 || Math.abs(at.y) > 1.15) { if (e.sp) e.sp.visible = false; continue }
@@ -298,14 +349,33 @@ export function placeLabels(host: LabelHost, rows: LabelRow[]): { show(on: boole
         e.sp.position.copy(e.pos)
         group.add(e.sp)
       }
-      // about the same size on the screen at any distance
-      const h = Math.min(46, Math.max(7, e.d * 0.030))
+      // The same size on screen at any distance, shrinking gently with distance so the far
+      // pills read as quieter; the size never grows past the screen when the camera comes close.
+      const shrink = 1 - 0.22 * Math.min(1, Math.max(0, (e.d - 600) / Math.max(1, range - 600)))
+      const h = e.d * 0.058 * shrink
       e.sp.scale.set(e.sp.userData.size[0] * h, e.sp.userData.size[1] * h, 1)
-      const hx = e.sp.scale.x / 2 / Math.max(1, e.d * tanHalf * cam.aspect)
-      const hy = e.sp.scale.y / 2 / Math.max(1, e.d * tanHalf)
-      // a sign that would hang over the screen edge stays hidden instead of clipped
-      if (at.x - hx < -0.98 || at.x + hx > 0.98 || at.y - hy < -0.96 || at.y + hy > 0.94) { e.sp.visible = false; continue }
+      let hx = e.sp.scale.x / 2 / Math.max(1, e.d * tanHalf * cam.aspect)
+      let hy = e.sp.scale.y / 2 / Math.max(1, e.d * tanHalf)
+      // Cap the on-screen width at 180 px on desktop and 130 px on a phone.
+      const widthPx = hx * vp.w
+      if (widthPx > widthCap) {
+        const s = widthCap / widthPx
+        e.sp.scale.multiplyScalar(s)
+        hx *= s
+        hy *= s
+      }
+      // A sign whose text would fall under 11 px is not shown at all.
+      if ((e.sp.userData.textRatio as number) * hy * vp.h < 11) { e.sp.visible = false; continue }
+      // a sign that would hang over the screen edge stays hidden instead of clipped; the
+      // margin is in pixels (10) so a pill never sits flush against the viewport edge on
+      // any screen size, where a 2% NDC margin is only ~4 px and reads as clipped
+      const edgeM = 20 / vp.w
+      const edgeMy = 20 / vp.h
+      if (at.x - hx < -1 + edgeM || at.x + hx > 1 - edgeM || at.y - hy < -1 + edgeMy || at.y + hy > 1 - edgeMy) { e.sp.visible = false; continue }
       const rect = { x0: at.x - hx, x1: at.x + hx, y0: at.y - hy, y1: at.y + hy }
+      // A pill that straddles a DOM chrome edge (top bar, left panel, sheet, button column)
+      // would be cut in half by it, so it stays hidden instead.
+      if (edges.some((c) => overlaps(rect, c))) { e.sp.visible = false; continue }
       if (taken.some((t) => overlaps(rect, t))) { e.sp.visible = false; continue }
       taken.push(rect)
       e.sp.visible = true

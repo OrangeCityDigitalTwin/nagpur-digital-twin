@@ -28,7 +28,7 @@ type V2 = [number, number]
 /** Nagpur house colours: cream, peach, yellow, pink, mint, sky blue, terracotta, ochre, white. */
 const HOUSE_COLORS = ['#f2e3c2', '#f7b98d', '#f6dd8e', '#f0b3ab', '#b9e0c0', '#a8cdec', '#c96f4e', '#f7f3e8', '#e8c08a', '#d9a878', '#e6efe2', '#e9b877']
 const FLAT_COLORS = ['#e8d9bd', '#d6c6ab', '#eee2c6', '#cfdcc9', '#ded0b2', '#f2ead6', '#e6c9a8']
-const CIVIC_COLORS = ['#e6d6b8', '#d8c3a2', '#f0e7d4', '#cfc5ab', '#e3d2b4']
+const CIVIC_COLORS = ['#e6d6b8', '#d8c3a2', '#f0e7d4', '#cfc5ab', '#e3d2b4', '#d3b98f', '#bfa87e']
 // Warm greys, not cold concrete: the brief asks for a warm miniature, never grey boxes.
 const INDUSTRIAL_COLORS = ['#c0b4a2', '#b3a794', '#cdc2ad', '#b8ac96']
 const RELIGIOUS_COLORS = ['#f2ecdc', '#e8d6ba', '#f0e0c4', '#e6d0b2']
@@ -42,7 +42,7 @@ const ROOF_WARM_GREYS = ['#b3a89a', '#a89e90', '#b5a793', '#9d9488', '#b0a494']
 const SHOP_COLORS = ['#c2410c', '#0e7490', '#3f6212', '#a16207', '#9f1239', '#155e75', '#7c3aed']
 
 /** Coloured facades for shops, malls and halls — terracotta, ochre, teal, sand. */
-const COMMERCIAL_COLORS = ['#d9825f', '#c9a26a', '#7fa8a0', '#c77f68', '#b5986a', '#9db3a6', '#d6a35e', '#bf8a6b']
+const COMMERCIAL_COLORS = ['#d9825f', '#c9a26a', '#7fa8a0', '#c77f68', '#b5986a', '#9db3a6', '#d6a35e', '#bf8a6b', '#b0624a', '#6f9d8f', '#b58a52']
 
 // 'roof' kind (large flat-roofed halls and warehouses) gets a warm sand, not the cold
 // grey-blue it had: those big boxes dominate the opening view and read as grey box models.
@@ -248,6 +248,52 @@ function addSlab(buf: GeoBuf, x: number, z: number, y: number, w: number, d: num
   buf.addQuad(v0, v1, v2, v3, [0, ct, st], triId)
 }
 
+/** Street-level storefront on one edge: dark glass, a door, coloured shutters, a sign
+ *  band and an awning held up by two posts — only on the building's front edges,
+ *  never a coloured band wrapping the whole block. */
+function addStorefront(buf: GeoBuf, p: V2, q: V2, nx: number, nz: number, len: number, shopColor: V3, seed: number, triId: number): void {
+  const ux = (q[0] - p[0]) / len, uz = (q[1] - p[1]) / len
+  const at = (t: number, y: number, off: number): V3 => [p[0] + ux * t + nx * off, y, p[1] + uz * t + nz * off]
+  const quad = (t0: number, t1: number, y0: number, y1: number, off: number, color: V3, tri: number): void => {
+    buf.addQuad(
+      buf.addVertex(at(t0, y0, off), [nx, 0, nz], color, [0, 0], seed, 0),
+      buf.addVertex(at(t1, y0, off), [nx, 0, nz], color, [0, 0], seed, 0),
+      buf.addVertex(at(t1, y1, off), [nx, 0, nz], color, [0, 0], seed, 0),
+      buf.addVertex(at(t0, y1, off), [nx, 0, nz], color, [0, 0], seed, 0),
+      [nx, 0, nz], tri)
+  }
+  const sw = Math.min(len * 0.75, 14)
+  const t0 = Math.max(0.6, (len - sw) / 2)
+  // Dark glass with a slight blue-green sheen.
+  quad(t0, t0 + sw, 0.25, 3.0, 0.12, hexToRgb('#2b4249'), triId)
+  // Vertical mullions break the glass into shop windows so it reads at a distance.
+  for (let t = t0 + 1.5; t < t0 + sw - 0.3; t += 1.6) quad(t - 0.07, t + 0.07, 0.3, 2.95, 0.15, hexToRgb('#16262c'), triId + 20)
+  // Door at one end of the glass.
+  quad(t0 + 0.7, t0 + 2.3, 0.05, 2.5, 0.16, hexToRgb('#1d2b31'), triId + 1)
+  // Coloured shutters flank the glass when there is room on the edge.
+  const shutterA = hexToRgb('#b0603a'), shutterB = hexToRgb('#3f7a72')
+  if (t0 >= 1.8 && t0 + sw + 1.7 <= len) {
+    quad(t0 - 1.7, t0 - 0.2, 0.2, 3.3, 0.1, seed > 0.5 ? shutterA : shutterB, triId + 2)
+    quad(t0 + sw + 0.2, t0 + sw + 1.7, 0.2, 3.3, 0.1, seed > 0.5 ? shutterB : shutterA, triId + 3)
+  }
+  // Sign band above the storefront, in the shop colour.
+  quad(t0 - 0.4, t0 + sw + 0.4, 3.3, 4.3, 0.14, shopColor, triId + 4)
+  // Awning attached to the wall and tilted down over the pavement, held by two posts.
+  const aw = Math.min(sw * 0.7, 6.5)
+  const awT = t0 + (sw - aw) / 2
+  buf.addQuad(
+    buf.addVertex(at(awT, 3.05, 0.08), [nx * 0.4, 0.92, nz * 0.4], shopColor, [0, 0], seed, 0),
+    buf.addVertex(at(awT + aw, 3.05, 0.08), [nx * 0.4, 0.92, nz * 0.4], shopColor, [0, 0], seed, 0),
+    buf.addVertex(at(awT + aw, 2.5, 1.15), [nx * 0.4, 0.92, nz * 0.4], shade(shopColor, 1.12), [0, 0], seed, 0),
+    buf.addVertex(at(awT, 2.5, 1.15), [nx * 0.4, 0.92, nz * 0.4], shade(shopColor, 1.12), [0, 0], seed, 0),
+    [nx * 0.4, 0.92, nz * 0.4], triId + 5)
+  const postColor = shade(shopColor, 0.75)
+  for (const t of [awT + 0.2, awT + aw - 0.2]) {
+    const pp = at(t, 0, 1.05)
+    addBox(buf, pp[0], pp[2], 0.05, 0.09, 0.09, 2.55, postColor, triId + 6)
+  }
+}
+
 /** One building: walls with window coords, parapet, flat roof and roof props. */
 function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boolean): void {
   const pts = b.pts
@@ -261,6 +307,8 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boole
   }
   const sign = area >= 0 ? 1 : -1
   const areaAbs = area >= 0 ? area : -area
+  const cx = pts.reduce((s, p) => s + p[0], 0) / n
+  const cz = pts.reduce((s, p) => s + p[1], 0) / n
   // Kind 7: open covered areas in the map data (pavilions, carports, covered squares).
   // Draw them as a light canopy on slim columns over warm paving — never as a closed box.
   if (b.kind === 7) {
@@ -292,12 +340,40 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boole
   }
   const list = KIND_COLORS[b.kind] ?? HOUSE_COLORS
   const base = hexToRgb(list[Math.floor(b.seed * list.length) % list.length])
-  const wallColor = shade(base, 0.94 + b.seed * 0.12)
+  // Neighbours in one district share a subtle warmth shift, so the city reads in
+  // districts instead of one beige field.
+  const district = hash1(Math.floor(cx / 650) * 13.7 + Math.floor(cz / 650) * 57.3)
+  const wall0 = shade(base, 0.94 + b.seed * 0.12)
+  const wallColor: V3 = [
+    Math.min(1, wall0[0] * (0.96 + district * 0.09)),
+    Math.min(1, wall0[1] * (0.95 + district * 0.11)),
+    Math.min(1, wall0[2] * (1.05 - district * 0.11)),
+  ]
   const roofList = b.kind <= 2 ? ROOF_COLORS : areaAbs > 900 ? ROOF_WARM_GREYS : ROOF_GREYS
   const roofColor = shade(hexToRgb(roofList[Math.floor(b.seed * 613) % roofList.length]), 0.94 + b.seed * 0.12)
   const parapetColor = shade(wallColor, 1.12)
   // Shops and malls get a coloured street-level band; big civic blocks, stations and apartment bases too.
   const shopColor = b.kind === 2 || ((b.kind === 3 || b.kind === 6 || b.kind === 1) && areaAbs > 300) ? hexToRgb(SHOP_COLORS[Math.floor(b.seed * 997) % SHOP_COLORS.length]) : undefined
+  // Storefronts go on the building's front edges only — the longest edge, plus the
+  // second-longest on big blocks — never a coloured band wrapping the whole block.
+  // The edge list skips degenerate edges, matching the wall loop's edge counter.
+  const front = new Set<number>()
+  if (shopColor) {
+    const edgeLen: number[] = []
+    for (let i = 0; i < n; i++) {
+      const p2 = pts[i], q2 = pts[(i + 1) % n]
+      const l = Math.hypot(q2[0] - p2[0], q2[1] - p2[1])
+      if (l >= 0.05) edgeLen.push(l)
+    }
+    if (edgeLen.length >= 3) {
+      let first = 0, second = 0, ll = -1, sl = -1
+      for (let i = 0; i < edgeLen.length; i++) {
+        if (edgeLen[i] > ll) { second = first; sl = ll; first = i; ll = edgeLen[i] } else if (edgeLen[i] > sl) { second = i; sl = edgeLen[i] }
+      }
+      front.add(first)
+      if (areaAbs > 400) front.add(second)
+    }
+  }
   const wallV = (p2: V3, nx: number, nz: number, w: V2, wall: number): number => buf.addVertex(p2, [nx, 0, nz], wallColor, w, b.seed, wall, b.kind)
   let u = 0
   let edge = 0
@@ -326,14 +402,7 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boole
     const k = buf.addVertex([p[0], h + 0.75, p[1]], [0, 1, 0], shade(parapetColor, 1.14), [0, 0], b.seed, 0)
     const l = buf.addVertex([q[0], h + 0.75, q[1]], [0, 1, 0], shade(parapetColor, 1.14), [0, 0], b.seed, 0)
     buf.addQuad(k, l, i2, j2, [0, 1, 0], triBase + edge * 6 + 4)
-    if (shopColor) {
-      // shop fronts at street level: a coloured band around the lower wall
-      const s0 = buf.addVertex([p[0] + nx * 0.16, 0.15, p[1] + nz * 0.16], [nx, 0, nz], shopColor, [0, 0], b.seed, 0)
-      const s1 = buf.addVertex([q[0] + nx * 0.16, 0.15, q[1] + nz * 0.16], [nx, 0, nz], shopColor, [0, 0], b.seed, 0)
-      const s2 = buf.addVertex([q[0] + nx * 0.16, 3.6, q[1] + nz * 0.16], [nx, 0, nz], shopColor, [0, 0], b.seed, 0)
-      const s3 = buf.addVertex([p[0] + nx * 0.16, 3.6, p[1] + nz * 0.16], [nx, 0, nz], shopColor, [0, 0], b.seed, 0)
-      buf.addQuad(s0, s1, s2, s3, [nx, 0, nz], triBase + edge * 6 + 50)
-    }
+    if (shopColor && front.has(edge)) addStorefront(buf, p, q, nx, nz, len, shopColor, b.seed, triBase + edge * 6 + 50)
     edge++
   }
   const contour = pts.map((p) => new Vector2(p[0], p[1]))
@@ -347,8 +416,6 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boole
     buf.addTri(ia, ib, ic, [0, 1, 0], roofTri)
     roofTri += 2
   }
-  const cx = pts.reduce((s, p) => s + p[0], 0) / n
-  const cz = pts.reduce((s, p) => s + p[1], 0) / n
   if (!near) return
   // Roof props, chosen by what the building is used for and how big its roof is.
   const residential = b.kind === 0 || b.kind === 1
@@ -375,9 +442,11 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boole
   if (areaAbs > 500 && h < 40) {
     addSlab(buf, cx, cz, h + 0.25, 4.5, 3.0, 0.18, hexToRgb('#8fb4c4'), roofTri + 32, 'x')
   }
-  // Large flat roofs never stay bare: a grid of AC units, water tanks and a solar
-  // array so the slab reads as a working roof from above.
-  if (areaAbs > 600) {
+  // Flat roofs never stay bare: a grid of AC units, water tanks and a solar array so the
+  // slab reads as a working roof from above. The threshold is 260 m2 (was 600) because
+  // mid-size civic and office blocks — the bare grey lids in the opening view — have
+  // roofs in the 260-600 m2 range and read as one dead plate from above.
+  if (areaAbs > 260) {
     const ac = hexToRgb('#b9bdb6')
     // Prop count scales with the slab so 100 m roofs never read as one bare plate.
     const nAc = Math.min(9, 3 + Math.floor(areaAbs / 450))
@@ -393,6 +462,48 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boole
       addSlab(buf, cx + (pts[3][0] - cx) * 0.25, cz + (pts[3][1] - cz) * 0.25, h + 0.45, 4.0, 2.2, 0.4, hexToRgb('#2c4a66'), roofTri + 69, 'z')
     }
   }
+  // Mega slabs (malls, big civic halls) get a parking row with stall lines and a few
+  // parked cars, a solar field and skylight strips, so 100 m of roof never reads
+  // as one bare plate.
+  if (areaAbs > 900 && n >= 3) {
+    const toward = (k: number, t: number): V2 => [cx + (pts[k % n][0] - cx) * t, cz + (pts[k % n][1] - cz) * t]
+    // Parking row along one side: paved pad, stall lines and three parked cars.
+    const e0x = (pts[0][0] + pts[1][0]) / 2, e0z = (pts[0][1] + pts[1][1]) / 2
+    const dx = pts[1][0] - pts[0][0], dz = pts[1][1] - pts[0][1]
+    const dl = Math.hypot(dx, dz) || 1
+    const ux = dx / dl, uz = dz / dl
+    const pkx = e0x - sign * uz * 5.5, pkz = e0z + sign * ux * 5.5
+    const rowLen = Math.min(dl * 0.7, 22)
+    const alongX = Math.abs(ux) >= Math.abs(uz)
+    addBox(buf, pkx, pkz, h, alongX ? rowLen : 6.5, alongX ? 6.5 : rowLen, 0.08, hexToRgb('#a39d92'), roofTri + 70)
+    for (let k = 0; k <= 6; k++) {
+      const t = (k / 6 - 0.5) * rowLen * 0.82
+      addBox(buf, pkx + ux * t, pkz + uz * t, h + 0.08, alongX ? 0.12 : 5.2, alongX ? 5.2 : 0.12, 0.03, hexToRgb('#e8e4d8'), roofTri + 72 + k)
+    }
+    const cars = ['#7d8890', '#a85f4e', '#5f7d8a', '#b8b0a2', '#6e7a86', '#8f6a52']
+    for (let k = 0; k < 6; k++) {
+      const t = (k - 2.5) * rowLen * 0.15
+      addBox(buf, pkx + ux * t - sign * uz * 1.6, pkz + uz * t + sign * ux * 1.6, h + 0.08, alongX ? 1.8 : 4.2, alongX ? 4.2 : 1.8, 1.2, hexToRgb(cars[k]), roofTri + 80 + k)
+    }
+    // A second parking row on the opposite side of the slab, so both halves read.
+    const pk2x = e0x + sign * uz * 5.5, pk2z = e0z - sign * ux * 5.5
+    addBox(buf, pk2x, pk2z, h, alongX ? rowLen : 6.5, alongX ? 6.5 : rowLen, 0.08, hexToRgb('#a39d92'), roofTri + 96)
+    for (let k = 0; k <= 4; k++) {
+      const t = (k / 4 - 0.5) * rowLen * 0.8
+      addBox(buf, pk2x + ux * t, pk2z + uz * t, h + 0.08, alongX ? 0.12 : 5.2, alongX ? 5.2 : 0.12, 0.03, hexToRgb('#e8e4d8'), roofTri + 97 + k)
+    }
+    // Solar field: six tilted panels in two rows of three on the far side.
+    const rowA = toward(2, 0.55), rowB = toward(3, 0.55)
+    for (let r = 0; r < 2; r++) for (let k = 0; k < 3; k++) {
+      const t = 0.2 + k * 0.3
+      addSlab(buf, rowA[0] + (rowB[0] - rowA[0]) * t + (cx - rowA[0]) * r * 0.12, rowA[1] + (rowB[1] - rowA[1]) * t + (cz - rowA[1]) * r * 0.12, h + 0.5, 3.4, 2.2, 0.4, hexToRgb('#2c4a66'), roofTri + 84 + r * 3 + k, 'x')
+    }
+    // Two skylight strips across the middle of the slab.
+    const sk = toward(1, 0.35)
+    addSlab(buf, sk[0], sk[1], h + 0.25, 12, 2.6, 0.15, hexToRgb('#8fb4c4'), roofTri + 92, 'x')
+    const sk2 = toward(0, 0.35)
+    addSlab(buf, sk2[0], sk2[1], h + 0.25, 8, 2.0, 0.15, hexToRgb('#8fb4c4'), roofTri + 102, 'x')
+  }
   // Balconies and sun shades on the street-facing wall of low residential blocks.
   const p0 = pts[0], p1 = pts[1]
   const fx = p1[0] - p0[0], fz = p1[1] - p0[1]
@@ -407,12 +518,6 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boole
       addBox(buf, mx + nx * 0.85, mz + nz * 0.85, y + 0.16, Math.min(flen * 0.6, 4.2), 0.1, 0.75, balconyColor, roofTri + 44)
     }
     if (b.kind === 0) addSlab(buf, mx + nx * 0.5, mz + nz * 0.5, 3.4, Math.min(flen * 0.7, 5), 1.1, 0.5, hexToRgb(b.seed > 0.5 ? '#c96f4e' : '#f2e3c2'), roofTri + 48, 'z')
-  }
-  // Shopping streets get a coloured awning over the shopfront.
-  if (b.kind === 2 && flen > 4 && shopColor) {
-    const ux = fx / flen, uz = fz / flen
-    const nx = sign * uz, nz = -sign * ux
-    addSlab(buf, (p0[0] + p1[0]) / 2 + nx * 0.55, (p0[1] + p1[1]) / 2 + nz * 0.55, 3.1, Math.min(flen * 0.7, 5), 1.2, 0.55, shopColor, roofTri + 49, 'z')
   }
   // Ground plot: a soft paved outline around each building, so the ground between
   // houses reads as yards and courtyards instead of one flat brown. The plot sits
@@ -450,6 +555,16 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boole
     const g2 = buf.addVertex([q[0] + nx * 3.4, 0.025, q[1] + nz * 3.4], [0, 1, 0], gravel, [0, 0], b.seed, 0)
     const g3 = buf.addVertex([p[0] + nx * 3.4, 0.025, p[1] + nz * 3.4], [0, 1, 0], gravel, [0, 0], b.seed, 0)
     buf.addQuad(g0, g1, g2, g3, [0, 1, 0], roofTri + 52)
+    // Parked cars along the forecourt so big entrances read as working places,
+    // not one empty grey lot.
+    const fx = (q[0] - p[0]) / len, fz = (q[1] - p[1]) / len
+    const carAlongX = Math.abs(fx) >= Math.abs(fz)
+    const carColors = ['#7d8890', '#a85f4e', '#5f7d8a']
+    for (let k = 0; k < 3; k++) {
+      const t = (k + 0.5) / 3
+      addBox(buf, p[0] + (q[0] - p[0]) * t + nx * 2.0, p[1] + (q[1] - p[1]) * t + nz * 2.0, 0.12,
+        carAlongX ? 4.2 : 1.8, carAlongX ? 1.8 : 4.2, 1.2, hexToRgb(carColors[k]), roofTri + 54 + k)
+    }
   }
   // Hedges and shrubs around buildings that stand near a park or forest.
   if (b.garden) {

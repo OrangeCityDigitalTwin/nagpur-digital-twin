@@ -54,6 +54,7 @@ interface LineScene {
   lightMesh: THREE.InstancedMesh | null
   glowMesh: THREE.InstancedMesh | null
   midGlowMesh: THREE.InstancedMesh | null
+  bandMesh: THREE.InstancedMesh | null
   signMesh: THREE.InstancedMesh | null
   signStripeMesh: THREE.InstancedMesh | null
   peopleMesh: THREE.InstancedMesh | null
@@ -67,6 +68,7 @@ interface LineScene {
   lightCapacity: number
   glowCapacity: number
   midGlowCapacity: number
+  bandCapacity: number
   headCount: number
   midCount: number
   doorPosCount: number
@@ -74,9 +76,24 @@ interface LineScene {
   lightCount: number
   glowCount: number
   midGlowCount: number
+  bandCount: number
   headRuns: (TrainInfo | undefined)[]
   midRuns: (TrainInfo | undefined)[]
   signStations: (StationInfo | undefined)[]
+  /** Live state of each platform person, updated every frame so they are never frozen. */
+  peopleWalk: PersonWalk[]
+}
+
+/** One pedestrian on a platform: paces along the platform and gathers at the edge when a train dwells. */
+interface PersonWalk {
+  station: number
+  baseAlong: number
+  baseLateral: number
+  side: number
+  phase: number
+  speed: number
+  along: number
+  lateral: number
 }
 
 export interface TransitScene {
@@ -140,6 +157,21 @@ function carveCar(root: THREE.Object3D, stripe: THREE.Color): {
     } else out.staticParts.push(geo)
   })
   return out
+}
+
+/** Merges every mesh of a prop template into one vertex-colored geometry. */
+function bakeTemplate(root: THREE.Object3D): THREE.BufferGeometry | null {
+  root.updateMatrixWorld(true)
+  const parts: THREE.BufferGeometry[] = []
+  root.traverse(obj => {
+    const mesh = obj as THREE.Mesh
+    if (mesh.isMesh !== true) return
+    parts.push(bakePart(mesh, meshColor(mesh, null)))
+  })
+  if (parts.length === 0) return null
+  const merged = mergeGeometries(parts, false)
+  for (const p of parts) p.dispose()
+  return merged
 }
 
 /** Smoothstep track height at a kilometre mark: at-grade stops low, elevated stops high. */
@@ -209,13 +241,13 @@ function drawNameCell(ctx: CanvasRenderingContext2D, x: number, y: number, w: nu
   roundedRect(ctx, x + pad, y + pad, w - 2 * pad, h - 2 * pad, 42)
   ctx.stroke()
   ctx.fillStyle = `#${color.getHexString()}`
-  ctx.fillRect(x + pad + 18, y + pad + 12, w - 2 * pad - 36, 12)
-  ctx.fillRect(x + pad + 18, y + h - pad - 24, w - 2 * pad - 36, 12)
+  ctx.fillRect(x + pad + 18, y + pad + 6, w - 2 * pad - 36, 10)
+  ctx.fillRect(x + pad + 18, y + h - pad - 18, w - 2 * pad - 36, 10)
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   const mr = nameMr !== '' ? nameMr : name
-  fitText(ctx, mr, x + w / 2, y + h * 0.40, w - 60, 60)
-  fitText(ctx, nameMr !== '' ? `${mr} • ${name}` : name, x + w / 2, y + h * 0.72, w - 60, 40)
+  fitText(ctx, mr, x + w / 2, y + h * 0.42, w - 60, 56)
+  fitText(ctx, nameMr !== '' ? `${mr} • ${name}` : name, x + w / 2, y + h * 0.68, w - 60, 40)
 }
 
 /**
@@ -228,12 +260,14 @@ function drawRoofCell(ctx: CanvasRenderingContext2D, x: number, y: number, w: nu
   roundedRect(ctx, x + pad, y + pad, w - 2 * pad, h - 2 * pad, 36)
   ctx.fill()
   ctx.fillStyle = `#${color.getHexString()}`
-  ctx.fillRect(x + pad + 16, y + pad + 16, w - 2 * pad - 32, 14)
-  ctx.fillRect(x + pad + 16, y + h - pad - 30, w - 2 * pad - 32, 14)
+  ctx.fillRect(x + pad + 16, y + pad + 6, w - 2 * pad - 32, 10)
+  ctx.fillRect(x + pad + 16, y + h - pad - 16, w - 2 * pad - 32, 10)
   ctx.fillStyle = '#f6f4ee'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   const mr = nameMr !== '' && nameMr !== name ? nameMr : name
+  // Two separated lines: Marathi on top, English below, both clear of the colour
+  // stripes so the plate reads from above and from the opening angle.
   if (mr !== name) {
     fitText(ctx, mr, x + w / 2, y + h * 0.36, w - 60, 62)
     fitText(ctx, name, x + w / 2, y + h * 0.67, w - 60, 54)
@@ -319,10 +353,10 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       meshes: [],
       modelMeshes: [],
       nameBoardMesh: null, nameBoardMat: null, nameBoardStations: [], roofNameMesh: null, roofNameMat: null,
-      headMesh: null, midMesh: null, doorPosMesh: null, doorNegMesh: null, lightMesh: null, glowMesh: null, midGlowMesh: null, signMesh: null, signStripeMesh: null, peopleMesh: null, signalMesh: null, signalLightMesh: null, lightsMesh: null, deckLightsMesh: null,
-      headCapacity: 0, midCapacity: 0, doorCapacity: 0, lightCapacity: 0, glowCapacity: 0, midGlowCapacity: 0,
-      headCount: 0, midCount: 0, doorPosCount: 0, doorNegCount: 0, lightCount: 0, glowCount: 0, midGlowCount: 0,
-      headRuns: [], midRuns: [], signStations: [],
+      headMesh: null, midMesh: null, doorPosMesh: null, doorNegMesh: null, lightMesh: null, glowMesh: null, midGlowMesh: null, bandMesh: null, signMesh: null, signStripeMesh: null, peopleMesh: null, signalMesh: null, signalLightMesh: null, lightsMesh: null, deckLightsMesh: null,
+      headCapacity: 0, midCapacity: 0, doorCapacity: 0, lightCapacity: 0, glowCapacity: 0, midGlowCapacity: 0, bandCapacity: 0,
+      headCount: 0, midCount: 0, doorPosCount: 0, doorNegCount: 0, lightCount: 0, glowCount: 0, midGlowCount: 0, bandCount: 0,
+      headRuns: [], midRuns: [], signStations: [], peopleWalk: [],
     }
   })
   const stations: StationInfo[] = []
@@ -332,6 +366,7 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
   const trainObjects = new Map<string, THREE.Object3D>()
   let currentTrains: TrainInfo[] = []
   let built = false
+  let lastPeopleSec = -1
 
   const tmpMatrix = new THREE.Matrix4()
   const tmpMatrix2 = new THREE.Matrix4()
@@ -461,12 +496,13 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       const tp = pointAtExtended(ls.poly, m)
       const yaw = Math.atan2(tp.tx, tp.tz)
       for (const side of [-4.05, 4.05]) {
-        geos.push(lightBox(0.34, 0.24, 2.4, tp.x + tp.tz * side, h + 1.22, tp.z - tp.tx * side, yaw))
+        // Small amber dots: full-bright white strips read as blown-out paper on the parapet at night.
+        geos.push(lightBox(0.3, 0.3, 1.1, tp.x + tp.tz * side, h + 1.22, tp.z - tp.tx * side, yaw))
       }
     }
     const geo = mergeGeometries(geos, false)
     if (geo === null) return
-    ls.deckLightsMesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#ffd9a0' }))
+    ls.deckLightsMesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#e8a45c' }))
     ls.deckLightsMesh.name = 'deck-lights'
     ls.meshes.push(ls.deckLightsMesh)
     world.scene.add(ls.deckLightsMesh)
@@ -521,6 +557,9 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     ls.lightCapacity = maxRuns + 2
     ls.glowCapacity = maxRuns + 2
     ls.midGlowCapacity = maxRuns + 2
+    // One warm window band per car, lit at night so a train reads as a lit
+    // body from far away instead of a dark mass.
+    ls.bandCapacity = 3 * maxRuns + 6
     const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.15 })
     const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true })
     ls.headMesh = new THREE.InstancedMesh(headGeo, bodyMat, ls.headCapacity)
@@ -528,9 +567,21 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     if (lightGeo !== null) ls.lightMesh = new THREE.InstancedMesh(lightGeo, lightMat, ls.lightCapacity)
     if (glowGeo !== null) ls.glowMesh = new THREE.InstancedMesh(glowGeo, lightMat, ls.glowCapacity)
     if (midGlowGeo !== null) ls.midGlowMesh = new THREE.InstancedMesh(midGlowGeo, lightMat, ls.midGlowCapacity)
+    {
+      // Continuous warm band along both window rows of a car (car-local: y is the
+      // length axis, z is height), merged into one geometry per instance.
+      const bandParts: THREE.BufferGeometry[] = []
+      for (const s of [-1.46, 1.46]) {
+        const band = new THREE.BoxGeometry(0.1, 11.4, 0.72)
+        band.translate(s, 0, 2.75)
+        bandParts.push(colorize(band, new THREE.Color('#ffd9a0')))
+      }
+      const bandGeo = mergeGeometries(bandParts, false)
+      if (bandGeo !== null) ls.bandMesh = new THREE.InstancedMesh(bandGeo, new THREE.MeshBasicMaterial({ vertexColors: true }), ls.bandCapacity)
+    }
     if (doorPosGeo !== null) ls.doorPosMesh = new THREE.InstancedMesh(doorPosGeo, bodyMat, ls.doorCapacity)
     if (doorNegGeo !== null) ls.doorNegMesh = new THREE.InstancedMesh(doorNegGeo, bodyMat, ls.doorCapacity)
-    for (const m of [ls.headMesh, ls.midMesh, ls.doorPosMesh, ls.doorNegMesh, ls.lightMesh, ls.glowMesh, ls.midGlowMesh]) {
+    for (const m of [ls.headMesh, ls.midMesh, ls.doorPosMesh, ls.doorNegMesh, ls.lightMesh, ls.glowMesh, ls.midGlowMesh, ls.bandMesh]) {
       if (m === null) continue
       m.castShadow = true
       m.frustumCulled = false
@@ -629,10 +680,13 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     const geo = new THREE.PlaneGeometry(12, 3.6)
     geo.setAttribute('aAtlasOffset', new THREE.InstancedBufferAttribute(offsets, 2))
     const mat = new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: '#ffffff', emissiveIntensity: 0.5, roughness: 0.6, metalness: 0.05 })
+    // The plane's 0..1 uv spans the whole atlas; scale it to one cell before the
+    // per-instance offset, otherwise every board shows the squashed whole atlas.
+    const cellScale = `vec2(${(1 / cols).toFixed(6)}, ${(1 / rows).toFixed(6)})`
     mat.onBeforeCompile = shader => {
       shader.vertexShader = 'attribute vec2 aAtlasOffset;\n' + shader.vertexShader.replace(
         '#include <uv_vertex>',
-        '#include <uv_vertex>\n\tvMapUv += aAtlasOffset;\n\t#ifdef USE_EMISSIVEMAP\n\t\tvEmissiveMapUv += aAtlasOffset;\n\t#endif',
+        `#include <uv_vertex>\n\tvMapUv = vMapUv * ${cellScale} + aAtlasOffset;\n\t#ifdef USE_EMISSIVEMAP\n\t\tvEmissiveMapUv = vEmissiveMapUv * ${cellScale} + aAtlasOffset;\n\t#endif`,
       )
     }
     ls.nameBoardMat = mat
@@ -672,9 +726,6 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       const rTexture = new THREE.CanvasTexture(rCanvas)
       rTexture.colorSpace = THREE.SRGBColorSpace
       const rGeo = new THREE.PlaneGeometry(34, 10.6)
-      // Show one atlas cell, not the whole atlas, on each plate.
-      const rUv = rGeo.getAttribute('uv')
-      for (let i = 0; i < rUv.count; i++) rUv.setXY(i, rUv.getX(i) / cols, rUv.getY(i) / rows)
       // One instance per station, so each reads its own cell directly (the sign
       // boards above repeat every station four times and need their own mapping).
       const roofOffsets = new Float32Array(sts.length * 2)
@@ -684,10 +735,12 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       }
       rGeo.setAttribute('aAtlasOffset', new THREE.InstancedBufferAttribute(roofOffsets, 2))
       const rMat = new THREE.MeshStandardMaterial({ map: rTexture, emissiveMap: rTexture, emissive: '#ffffff', emissiveIntensity: 0.2, roughness: 0.7, metalness: 0.05 })
+      // Same single-cell uv scaling as the name boards: one station name per plate.
+      const rCellScale = `vec2(${(1 / cols).toFixed(6)}, ${(1 / rows).toFixed(6)})`
       rMat.onBeforeCompile = shader => {
         shader.vertexShader = 'attribute vec2 aAtlasOffset;\n' + shader.vertexShader.replace(
           '#include <uv_vertex>',
-          '#include <uv_vertex>\n\tvMapUv += aAtlasOffset;\n\t#ifdef USE_EMISSIVEMAP\n\t\tvEmissiveMapUv += aAtlasOffset;\n\t#endif',
+          `#include <uv_vertex>\n\tvMapUv = vMapUv * ${rCellScale} + aAtlasOffset;\n\t#ifdef USE_EMISSIVEMAP\n\t\tvEmissiveMapUv = vEmissiveMapUv * ${rCellScale} + aAtlasOffset;\n\t#endif`,
         )
       }
       ls.roofNameMat = rMat
@@ -695,7 +748,8 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       ls.roofNameMesh.frustumCulled = false
       sts.forEach((s, i) => {
         const h = heightAtKm(ls, s.km)
-        // Lies on top of the canopy (apex: platform + 6.4), along the track.
+        // Lies on top of the canopy (apex: platform + 6.4), along the track; the update
+        // loop turns its reading direction toward the camera's side.
         placeRoofPlate(ls, s, h, 0)
         ls.roofNameMesh?.setMatrixAt(i, tmpMatrix)
       })
@@ -725,8 +779,18 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
         const seed = i * 31 + j
         const side = j % 2 === 0 ? 1 : -1
         const lateral = side * (3.2 + ((seed * 37) % 10) / 10 * 2.4)
-        const along = -20 + ((seed * 53) % 100) / 100 * 40
+        const along = -18 + ((seed * 53) % 100) / 100 * 36
         const yaw = ((seed * 71) % 100) / 100 * Math.PI * 2
+        ls.peopleWalk.push({
+          station: i,
+          baseAlong: along,
+          baseLateral: lateral,
+          side,
+          phase: ((seed * 71) % 100) / 100 * Math.PI * 2,
+          speed: 0.10 + ((seed * 13) % 10) / 10 * 0.08,
+          along,
+          lateral,
+        })
         tmpMatrix.compose(
           tmpVec.set(s.x + tp.tz * lateral + tp.tx * along, h + PLATFORM_RISE, s.z - tp.tx * lateral + tp.tz * along),
           tmpQuat.setFromEuler(tmpEuler.set(0, yaw, 0)),
@@ -740,6 +804,48 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     if (ls.peopleMesh.instanceColor !== null) ls.peopleMesh.instanceColor.needsUpdate = true
     ls.meshes.push(ls.peopleMesh)
     world.scene.add(ls.peopleMesh)
+  }
+
+  /**
+   * A bench at both ends of every platform, so a platform reads as a place people
+   * wait in instead of a bare slab. One instanced mesh per line.
+   */
+  function buildBenches(ls: LineScene): void {
+    const parts: THREE.BufferGeometry[] = []
+    const seat = new THREE.BoxGeometry(0.55, 0.12, 3.2)
+    seat.translate(0, 0.45, 0)
+    const back = new THREE.BoxGeometry(0.12, 0.6, 3.2)
+    back.translate(0.24, 0.75, 0)
+    const legA = new THREE.BoxGeometry(0.5, 0.45, 0.12)
+    legA.translate(0, 0.22, 1.3)
+    const legB = new THREE.BoxGeometry(0.5, 0.45, 0.12)
+    legB.translate(0, 0.22, -1.3)
+    parts.push(colorize(seat, new THREE.Color('#8a6a4a')), colorize(back, new THREE.Color('#7a5c40')))
+    parts.push(colorize(legA, new THREE.Color('#5c534a')), colorize(legB, new THREE.Color('#5c534a')))
+    const benchGeo = mergeGeometries(parts, false)
+    if (benchGeo === null) return
+    const spots: { x: number; y: number; z: number; yaw: number }[] = []
+    for (const s of ls.line.stations) {
+      const tp = pointAtExtended(ls.poly, s.km * 1000)
+      const h = heightAtKm(ls, s.km)
+      const yaw = Math.atan2(tp.tx, tp.tz)
+      for (const side of [-1, 1]) {
+        for (const along of [-24, 24]) {
+          spots.push({ x: s.x + tp.tz * side * 4.4 + tp.tx * along, y: h + PLATFORM_RISE, z: s.z - tp.tx * side * 4.4 + tp.tz * along, yaw: side === 1 ? yaw : yaw + Math.PI })
+        }
+      }
+    }
+    if (spots.length === 0) return
+    const mesh = new THREE.InstancedMesh(benchGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.05 }), spots.length)
+    mesh.castShadow = true
+    mesh.frustumCulled = false
+    spots.forEach((sp, i) => {
+      tmpMatrix.compose(tmpVec.set(sp.x, sp.y, sp.z), tmpQuat.setFromEuler(tmpEuler.set(0, sp.yaw, 0)), tmpScale)
+      mesh.setMatrixAt(i, tmpMatrix)
+    })
+    mesh.instanceMatrix.needsUpdate = true
+    ls.meshes.push(mesh)
+    world.scene.add(mesh)
   }
 
   /** Wayside signals on the viaduct between stations: mast plus a light head. */
@@ -773,6 +879,81 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     world.scene.add(ls.signalLightMesh)
   }
 
+  /**
+   * Street life around every station: a bus, two auto rickshaws, three
+   * scooters, a crowd at the crossing and two food carts per station. All
+   * instanced, so the whole street costs a handful of draw calls.
+   */
+  const STREET_SPECS: { file: string; spots: { along: number; side: number }[] }[] = [
+    { file: 'bus', spots: [{ along: 34, side: 22 }] },
+    { file: 'auto-rickshaw', spots: [{ along: -26, side: 18 }, { along: -44, side: 18 }] },
+    { file: 'scooter', spots: [{ along: 12, side: -16 }, { along: 20, side: -19 }, { along: -10, side: -15 }] },
+    { file: 'fruit-cart', spots: [{ along: 8, side: -26 }] },
+    { file: 'orange-market-stall', spots: [{ along: -20, side: -24 }] },
+  ]
+
+  function buildStreetLife(ls: LineScene): void {
+    const sts = ls.line.stations
+    if (sts.length === 0) return
+    for (const spec of STREET_SPECS) {
+      const tpl = model(spec.file)
+      if (tpl === undefined) continue
+      const geo = bakeTemplate(tpl)
+      if (geo === null) continue
+      const count = sts.length * spec.spots.length
+      const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1 }), count)
+      mesh.castShadow = true
+      mesh.frustumCulled = false
+      let idx = 0
+      for (const s of sts) {
+        const tp = pointAtExtended(ls.poly, s.km * 1000)
+        for (const spot of spec.spots) {
+          const seed = idx * 37
+          const yaw = Math.atan2(tp.tx, tp.tz) + (((seed * 13) % 100) / 100 - 0.5) * 0.7
+          tmpMatrix.compose(
+            tmpVec.set(s.x + tp.tx * spot.along + tp.tz * spot.side, 0, s.z + tp.tz * spot.along - tp.tx * spot.side),
+            tmpQuat.setFromEuler(tmpEuler.set(0, yaw, 0)),
+            tmpScale,
+          )
+          mesh.setMatrixAt(idx, tmpMatrix)
+          idx++
+        }
+      }
+      ls.meshes.push(mesh)
+      ls.modelMeshes.push(mesh)
+      world.scene.add(mesh)
+    }
+    // People waiting at the crossing beside each station.
+    const torso = new THREE.BoxGeometry(0.36, 0.8, 0.24)
+    torso.translate(0, 0.4, 0)
+    const head = new THREE.BoxGeometry(0.2, 0.22, 0.18)
+    head.translate(0, 0.92, 0)
+    const crowdGeo = mergeGeometries([torso, head], false)
+    if (crowdGeo === null) return
+    const crowd = new THREE.InstancedMesh(crowdGeo, new THREE.MeshStandardMaterial({ roughness: 0.8 }), sts.length * 4)
+    crowd.frustumCulled = false
+    let ci = 0
+    for (const s of sts) {
+      const tp = pointAtExtended(ls.poly, s.km * 1000)
+      for (let j = 0; j < 4; j++) {
+        const seed = ci * 31
+        const along = ((seed * 17) % 100) / 100 * 16 - 8
+        const side = 11 + ((seed * 23) % 10)
+        tmpMatrix.compose(
+          tmpVec.set(s.x + tp.tx * along + tp.tz * side, 0, s.z + tp.tz * along - tp.tx * side),
+          tmpQuat.setFromEuler(tmpEuler.set(0, ((seed * 7) % 100) / 100 * Math.PI * 2, 0)),
+          tmpScale,
+        )
+        crowd.setMatrixAt(ci, tmpMatrix)
+        crowd.setColorAt(ci, new THREE.Color(CLOTHES[seed % CLOTHES.length]))
+        ci++
+      }
+    }
+    if (crowd.instanceColor !== null) crowd.instanceColor.needsUpdate = true
+    ls.meshes.push(crowd)
+    world.scene.add(crowd)
+  }
+
   function trainObject(runId: string): THREE.Object3D {
     let obj = trainObjects.get(runId)
     if (obj === undefined) {
@@ -795,15 +976,19 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       ls.lightCount = 0
       ls.glowCount = 0
       ls.midGlowCount = 0
+      ls.bandCount = 0
       for (let i = 0; i < ls.headRuns.length; i++) ls.headRuns[i] = undefined
       for (let i = 0; i < ls.midRuns.length; i++) ls.midRuns[i] = undefined
     }
     const next: TrainInfo[] = []
+    // Stations where a train is dwelling right now: the platform crowd gathers there.
+    const dwellStations = new Set<string>()
     for (const run of runs) {
       const ls = lines.find(l => l.line.id === run.lineId)
       if (ls === undefined) continue
       const pos = positionAt(timetable, run, nowMs)
       if (pos.status === 'none') continue
+      if (pos.doorOpen > 0.15 && pos.atStationId !== undefined) dwellStations.add(ls.line.id + ':' + pos.atStationId)
       active.add(run.id)
       const object = trainObject(run.id)
       const info: TrainInfo = {
@@ -864,6 +1049,10 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
           ls.midGlowMesh.setMatrixAt(ls.midGlowCount, tmpMatrix)
           ls.midGlowCount++
         }
+        if (ls.bandMesh !== null && ls.bandCount < ls.bandCapacity) {
+          ls.bandMesh.setMatrixAt(ls.bandCount, tmpMatrix)
+          ls.bandCount++
+        }
         if (i === 0) {
           // The group transform is only read by the follow camera, which takes the
           // model's +Z as the travel direction; the cars themselves are instanced
@@ -883,12 +1072,16 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       if (ls.doorPosMesh !== null) { ls.doorPosMesh.count = ls.doorPosCount; ls.doorPosMesh.instanceMatrix.needsUpdate = true }
       if (ls.doorNegMesh !== null) { ls.doorNegMesh.count = ls.doorNegCount; ls.doorNegMesh.instanceMatrix.needsUpdate = true }
       if (ls.lightMesh !== null) { ls.lightMesh.count = ls.lightCount; ls.lightMesh.instanceMatrix.needsUpdate = true }
-      if (ls.glowMesh !== null) { ls.glowMesh.count = ls.glowCount; ls.glowMesh.instanceMatrix.needsUpdate = true; ls.glowMesh.visible = night }
-      if (ls.midGlowMesh !== null) { ls.midGlowMesh.count = ls.midGlowCount; ls.midGlowMesh.instanceMatrix.needsUpdate = true; ls.midGlowMesh.visible = night }
+      // Window glow stays lit in daylight too, so a train never blends into the
+      // city: the lit windows are what makes a car legible from far away.
+      if (ls.glowMesh !== null) { ls.glowMesh.count = ls.glowCount; ls.glowMesh.instanceMatrix.needsUpdate = true }
+      if (ls.midGlowMesh !== null) { ls.midGlowMesh.count = ls.midGlowCount; ls.midGlowMesh.instanceMatrix.needsUpdate = true }
+      // The window band only glows at night: in daylight the glass already reads.
+      if (ls.bandMesh !== null) { ls.bandMesh.count = ls.bandCount; ls.bandMesh.instanceMatrix.needsUpdate = true; ls.bandMesh.visible = night }
       if (ls.lightsMesh !== null) ls.lightsMesh.visible = night
       if (ls.deckLightsMesh !== null) ls.deckLightsMesh.visible = night
       if (ls.nameBoardMat !== null) ls.nameBoardMat.emissiveIntensity = night ? 0.55 : 0.12
-      if (ls.roofNameMat !== null) ls.roofNameMat.emissiveIntensity = night ? 0.4 : 0.08
+      if (ls.roofNameMat !== null) ls.roofNameMat.emissiveIntensity = night ? 0.4 : 0.22
       if (ls.roofNameMesh !== null) {
         // The plate stays on the roof; only its reading direction turns to the camera's side.
         ls.line.stations.forEach((s, i) => {
@@ -898,7 +1091,32 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
         ls.roofNameMesh.instanceMatrix.needsUpdate = true
       }
       if (ls.peopleMesh !== null) ls.peopleMesh.visible = ls.line.stations.some(s => Math.hypot(s.x - cam.x, s.z - cam.z) < PEOPLE_RADIUS)
+      // Platform people are live: they pace along the platform, and when a train
+      // dwells at their station they drift toward the platform edge to board.
+      if (ls.peopleMesh !== null && ls.peopleMesh.visible && ls.peopleWalk.length > 0) {
+        const tSec = nowMs / 1000
+        const dtPeople = lastPeopleSec < 0 ? 0.016 : Math.min(0.5, tSec - lastPeopleSec)
+        ls.peopleWalk.forEach((p, pi) => {
+          const s = ls.line.stations[p.station]
+          const tp = pointAtExtended(ls.poly, s.km * 1000)
+          const h = heightAtKm(ls, s.km)
+          const dwelling = dwellStations.has(ls.line.id + ':' + s.id)
+          const tAlong = dwelling ? p.baseAlong * 0.3 : p.baseAlong + Math.sin(tSec * p.speed + p.phase) * 4
+          const tLateral = dwelling ? p.side * 2.9 : p.baseLateral
+          const k = Math.min(1, dtPeople * 1.4)
+          p.along += (tAlong - p.along) * k
+          p.lateral += (tLateral - p.lateral) * k
+          tmpMatrix.compose(
+            tmpVec.set(s.x + tp.tz * p.lateral + tp.tx * p.along, h + PLATFORM_RISE, s.z - tp.tx * p.lateral + tp.tz * p.along),
+            tmpQuat.setFromEuler(tmpEuler.set(0, Math.atan2(tp.tx, tp.tz), 0)),
+            tmpScale,
+          )
+          ls.peopleMesh?.setMatrixAt(pi, tmpMatrix)
+        })
+        ls.peopleMesh.instanceMatrix.needsUpdate = true
+      }
     }
+    lastPeopleSec = nowMs / 1000
     for (const [id, obj] of trainObjects) {
       if (!active.has(id)) {
         obj.removeFromParent()
@@ -958,7 +1176,9 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       buildSigns(ls)
       buildNameBoards(ls)
       buildPeople(ls)
+      buildBenches(ls)
       buildSignals(ls)
+      buildStreetLife(ls)
     }
     registerPickers()
     built = true
@@ -977,6 +1197,7 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       clearModelMeshes(ls)
       buildStatic(ls)
       buildTrains(ls)
+      buildStreetLife(ls)
     }
     update(world.clock.now())
   })

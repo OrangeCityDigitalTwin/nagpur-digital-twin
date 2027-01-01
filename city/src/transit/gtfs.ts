@@ -27,14 +27,19 @@ export interface GtfsFeed {
   fares: Record<string, number>
 }
 
-import feedJson from '../../public/data/timetable.json'
-export const gtfs = feedJson as unknown as GtfsFeed
+// The feed is bundled at build time, so no request can fail at runtime; but a file
+// taken away (the owner's one-missing-file rule) must not break the module graph
+// either, so a missing bundle falls back to an empty feed and the procedural timetable.
+const EMPTY_FEED: GtfsFeed = { credit: '', feedVersion: '', everyDaySame: true, stops: {}, patterns: [], fares: {} }
+const feedMods = import.meta.glob<{ default: GtfsFeed }>('../../public/data/timetable.json', { eager: true })
+export const gtfs: GtfsFeed = Object.values(feedMods)[0]?.default ?? EMPTY_FEED
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 /** The feed's service date as '7 Dec 2026', from feedVersion like '2026-12-07-311a147'. */
 export function feedDateLabel(): string {
   const [y, m, d] = gtfs.feedVersion.split('-')
+  if (!y || !m || !d) return 'the open GTFS feed'
   const mi = Number(m) - 1
   return `${Number(d)} ${MONTHS[mi] ?? m} ${y}`
 }

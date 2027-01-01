@@ -19,19 +19,36 @@ WATER = L.material('water', '#4a7d99', roughness=0.15, metallic=0.1)
 L.box('plinth', (40, 30, 1.2), (0, 2, 0.6), STONE, bevel_width=0.05)
 for i in range(3):
     L.box(f'step-{i}', (14 - i * 2.4, 2.6, 0.4), (0, 20.5 - i * 1.3, 0.2 + i * 0.4), STONE, bevel_width=0.03)
-# Main white hall with a wide pale blue hipped roof.
+# Main white hall with a wide pale blue roof whose eave corners lift like wings.
 L.box('hall', (34, 22, 12), (0, 0, 7.2), WHITE, bevel_width=0.12, segments=2)
+# Solid attic mass under the slopes so the roof reads as mass, not thin planks.
+L.box('roof-mass', (44, 20, 3.0), (0, 0, 13.2), BLUE, bevel_width=0.06)
 for side in (-1, 1):
-    L.box(f'roof-slope-{side}', (38, 13, 0.6), (0, side * 5.9, 14.6), BLUE, bevel_width=0.05, rot=(-side * 0.3, 0, 0))
+    L.box(f'roof-slope-{side}', (44, 13, 2.0), (0, side * 5.9, 14.6), BLUE, bevel_width=0.05, rot=(-side * 0.3, 0, 0))
+# The reference photo's signature: eave corners that lift like upturned wings.
+for sx in (-1, 1):
+    for sy in (-1, 1):
+        L.box(f'roof-flare-{int(sx)}-{int(sy)}', (8, 7, 0.5), (sx * 21.5, sy * 8.0, 14.8), BLUE, bevel_width=0.04, rot=(-sy * 0.6, sx * sy * 0.5, 0))
+# Twin golden gable peaks on the ridge, as in the reference photo's folded-plate roof.
+for sx in (-9, 9):
+    L.cylinder(f'gable-peak-{int(sx)}', 4.5, 10, (sx, 0, 18.0), GOLD, verts=3, rot=(math.pi / 2, 0, 0))
+L.box('balcony-rail', (34.4, 0.35, 1.0), (0, 11.7, 10.8), DARK, bevel_width=0.02)
 L.box('roof-ridge', (38.5, 2, 0.9), (0, 0, 16.4), BLUE, bevel_width=0.04)
 L.sphere('roof-finial', 0.6, (0, 0, 17.3), GOLD, segments=10, rings=8)
 for sx in (-18.8, 18.8):
     L.sphere(f'roof-corner-finial-{int(sx)}', 0.45, (sx, 0, 15.6), GOLD, segments=8, rings=6)
-# Front: dark entrance and a row of arched windows.
+# Front: mint band with arched windows, a golden gable at the roof peak, dark entrance.
+MINT = L.material('mint', '#7fb6a4', roughness=0.7)
+L.box('facade-band', (34.4, 0.8, 4.6), (0, 11.3, 8.6), MINT, bevel_width=0.03)
+for i, x in enumerate((-12.5, -7.5, -2.5, 2.5, 7.5, 12.5)):
+    L.box(f'archwin-{i}', (2.0, 0.6, 2.6), (x, 11.5, 8.2), DARK)
+    L.cylinder(f'archtop-{i}', 1.0, 0.6, (x, 11.5, 9.5), DARK, verts=12, rot=(math.pi / 2, 0, 0))
+L.cylinder('gable', 3.4, 0.7, (0, 11.4, 12.6), GOLD, verts=3, rot=(math.pi / 2, 0, 0))
 L.box('entrance', (5, 1.2, 6.5), (0, 11.2, 4.45), DARK, bevel_width=0.06)
-for i, x in enumerate((-12.5, -6.5, 6.5, 12.5)):
-    L.box(f'winwin-{i}', (2.6, 0.6, 3.6), (x, 11.1, 3.0), DARK)
-    L.box(f'winlintel-{i}', (3.0, 0.7, 0.5), (x, 11.1, 5.0), DARK)
+# External double staircases at both ends of the facade, descending outward.
+for sx in (-1, 1):
+    for s in range(4):
+        L.box(f'stair-{int(sx)}-{s}', (4.5, 2.0, 4.5 - s * 1.1), (sx * (15.5 + s * 1.6), 11.6, (4.5 - s * 1.1) / 2), STONE, bevel_width=0.03)
 # Side windows, plain rectangles on the east and west walls.
 for sx in (-17.1, 17.1):
     for j, y in enumerate((-6.0, 0.0, 6.0)):

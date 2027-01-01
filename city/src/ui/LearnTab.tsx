@@ -68,6 +68,11 @@ function RidershipChart({ refs }: { refs: RefDoc | null }) {
   )
 }
 
+/** Minutes since midnight -> "7:10", the way the timetable writes it. */
+function hm(min: number): string {
+  return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`
+}
+
 export function LearnTab({ data, transit, refs }: Props) {
   if (!data) return <div className="ui-muted">Loading city information…</div>
 
@@ -102,6 +107,80 @@ export function LearnTab({ data, transit, refs }: Props) {
         <p style={{ fontSize: 13.5, lineHeight: 1.55, margin: 0 }}>
           A digital twin is a living copy of a place that runs on a computer: it keeps the real shape of the streets and buildings, and adds simulation on top — moving trains, traffic, people and the light of the day. You can look, plan and learn from it without standing there.
         </p>
+      </section>
+
+      <section>
+        <div className="ui-section-title">How the twin works, in three small pictures</div>
+        <figure className="ui-story">
+          <svg viewBox="0 0 300 92" role="img" aria-label="Open data files go through a tile maker into small static files, and your browser builds the 3D city from them">
+            <g stroke="#c2762a" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M16 22h24l8 8v30H16z" />
+              <path d="M40 22v8h8" />
+              <path d="M21 36h18M21 42h18M21 48h12" />
+            </g>
+            <text x="34" y="74" textAnchor="middle" className="ln">Open data</text>
+            <text x="34" y="84" textAnchor="middle" className="tt">OSM · GTFS · names</text>
+            <path className="ui-story-flow" d="M62 40h44" stroke="#c2410c" strokeWidth="2" fill="none" />
+            <path d="M106 36l8 4-8 4z" fill="#c2410c" />
+            <g stroke="#4f8a8b" strokeWidth="1.5" fill="none">
+              <rect x="118" y="24" width="20" height="14" rx="2" />
+              <rect x="142" y="24" width="20" height="14" rx="2" />
+              <rect x="118" y="42" width="20" height="14" rx="2" />
+              <rect x="142" y="42" width="20" height="14" rx="2" />
+            </g>
+            <text x="140" y="74" textAnchor="middle" className="ln">Tile maker</text>
+            <text x="140" y="84" textAnchor="middle" className="tt">writes small static files</text>
+            <path className="ui-story-flow" d="M170 40h44" stroke="#c2410c" strokeWidth="2" fill="none" />
+            <path d="M214 36l8 4-8 4z" fill="#c2410c" />
+            <g stroke="#7a68b8" strokeWidth="1.6" fill="none" strokeLinejoin="round">
+              <path d="M228 58V34h10v24M242 58V26h10v32M256 58V40h10v18M270 58V30h10v28" />
+              <path d="M224 58h60" />
+            </g>
+            <path d="M224 64h60" stroke="#c2410c" strokeWidth="2" />
+            <text x="254" y="78" textAnchor="middle" className="ln">3D city</text>
+            <text x="254" y="88" textAnchor="middle" className="tt">built in your browser</text>
+          </svg>
+          <figcaption>1 · Open data (OpenStreetMap, the open GTFS feed) is read once.</figcaption>
+        </figure>
+        <figure className="ui-story">
+          <svg viewBox="0 0 300 92" role="img" aria-label="The planner counts the stops between the two stations, reads the fare band from the table and shows the price">
+            <line x1="36" y1="44" x2="264" y2="44" stroke="#c9b39a" strokeWidth="2" />
+            <path className="ui-story-flow" d="M36 44h228" stroke="#c2410c" strokeWidth="2" fill="none" />
+            {[36, 92, 148, 204, 264].map((x) => (
+              <circle key={x} cx={x} cy={44} r="5" fill="var(--c-surface)" stroke="#c2410c" strokeWidth="1.6" />
+            ))}
+            <text x="36" y="26" textAnchor="middle" className="ln">From</text>
+            <text x="264" y="26" textAnchor="middle" className="ln">To</text>
+            <text x="36" y="66" textAnchor="middle" className="tt">1 · stops between: 4</text>
+            <text x="148" y="66" textAnchor="middle" className="tt">2 · fare band</text>
+            <g className="ui-story-pop">
+              <circle cx="252" cy="70" r="13" fill="#c2410c" />
+              <text x="252" y="73.5" textAnchor="middle" fontSize="9" fill="#fff" style={{ fontVariantNumeric: 'tabular-nums' }}>₹20</text>
+            </g>
+          </svg>
+          <figcaption>2 · Count the stops between the two stations, read the band from the fare table, and the price appears.</figcaption>
+        </figure>
+        <figure className="ui-story">
+          <svg viewBox="0 0 300 92" role="img" aria-label="A train leaves each station at its departure time and its position is the time since that departure along the line">
+            <line x1="30" y1="44" x2="270" y2="44" stroke="#c9b39a" strokeWidth="2" />
+            {[30, 74, 118, 162, 206, 250].map((x, i) => (
+              <g key={x}>
+                <circle cx={x} cy={44} r="4" fill="var(--c-surface)" stroke="#4f8a8b" strokeWidth="1.6" />
+                <text x={x} y={64} textAnchor="middle" className="tt">{hm(7 * 60 + 10 + i * 10)}</text>
+              </g>
+            ))}
+            <line x1="150" y1="20" x2="150" y2="52" stroke="#c2410c" strokeWidth="1.4" strokeDasharray="3 3" />
+            <text x="150" y="14" textAnchor="middle" className="ln">now</text>
+            <g className="ui-story-slide">
+              <rect x="24" y="38" width="18" height="12" rx="4" fill="#c2410c" />
+              <circle cx="28" cy="52" r="2" fill="#c2410c" />
+              <circle cx="38" cy="52" r="2" fill="#c2410c" />
+            </g>
+            <text x="30" y="80" className="tt">departure</text>
+            <text x="160" y="80" className="tt">+ minutes since departure = where the train is</text>
+          </svg>
+          <figcaption>3 · Every train leaves a station at its timetable minute; its position is the minutes since that departure along the line.</figcaption>
+        </figure>
       </section>
 
       <section>
@@ -154,15 +233,18 @@ export function LearnTab({ data, transit, refs }: Props) {
         <p style={{ fontSize: 13, lineHeight: 1.55, margin: '0 0 6px' }}>
           Open data goes through a tile maker, which writes small static files. A free web host hands them to your browser, where a worker builds the 3D and the simulation runs locally. Nothing is stored except in this browser.
         </p>
-        {DIAGRAMS.map((d) => (
-          <figure key={d.file} style={{ margin: '0 0 8px' }}>
-            <img src={`diagrams/${d.file}`} alt={`Block diagram of ${d.title}`} loading="lazy" style={{ width: '100%', height: 'auto', aspectRatio: '1280 / 720', borderRadius: 10, border: '1px solid var(--c-border)' }} />
-            <figcaption className="ui-muted" style={{ marginTop: 3, fontSize: 12 }}>
-              {d.title}
-              {d.planned ? ' · planned, not built' : ''}
-            </figcaption>
-          </figure>
-        ))}
+        <details style={{ margin: '0 0 8px' }}>
+          <summary style={{ fontSize: 12.5, cursor: 'pointer' }}>The road ahead: five phases of the platform</summary>
+          {DIAGRAMS.map((d) => (
+            <figure key={d.file} style={{ margin: '8px 0' }}>
+              <img src={`diagrams/${d.file}`} alt={`Block diagram of ${d.title}`} loading="lazy" style={{ width: '100%', height: 'auto', aspectRatio: '1280 / 720', borderRadius: 10, border: '1px solid var(--c-border)' }} />
+              <figcaption className="ui-muted" style={{ marginTop: 3, fontSize: 12 }}>
+                {d.title}
+                {d.planned ? ' · planned, not built' : ''}
+              </figcaption>
+            </figure>
+          ))}
+        </details>
       </section>
 
       <section>

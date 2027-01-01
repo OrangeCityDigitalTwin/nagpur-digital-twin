@@ -50,9 +50,12 @@ function assetUrl(path: string): string {
 // place/landmark [name, mr, x, z, type], building [name, x, z, height, kind].
 function toPlaces(raw: unknown): RawPlace[] {
   if (!Array.isArray(raw)) return []
-  return raw.map((e) => (Array.isArray(e)
-    ? { name: String(e[0]), mr: String(e[1] ?? ''), x: Number(e[2]), z: Number(e[3]), type: String(e[4] ?? '') }
-    : e as RawPlace))
+  return raw
+    .map((e) => (Array.isArray(e)
+      ? { name: String(e[0]), mr: String(e[1] ?? ''), x: Number(e[2]), z: Number(e[3]), type: String(e[4] ?? '') }
+      : e as RawPlace))
+    // a tuple without a name is not a place: it once printed "null" in lists and the loading pill
+    .filter((p) => typeof p.name === 'string' && p.name !== '' && p.name !== 'null')
 }
 function toBuildings(raw: unknown): RawBuilding[] {
   if (!Array.isArray(raw)) return []

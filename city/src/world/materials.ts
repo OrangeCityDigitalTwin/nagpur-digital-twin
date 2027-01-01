@@ -34,6 +34,10 @@ if (vWall > 0.5) {
     if (rr > 0.62) cellR = vec2(cell.x * 2.1, cell.y * 0.85);
     else if (rr < 0.25) cellR = vec2(cell.x * 0.82, cell.y * 1.15);
   }
+  // The ground floors of shops and civic halls read as wide glass ribbons
+  // (storefronts) while the floors above stay punched, so the facade changes
+  // with height instead of one identical grid from street to roof.
+  if ((vKind > 1.5 && vKind < 3.5) && vWin.y < 4.6) cellR = vec2(cellR.x * 1.7, cellR.y * 1.2);
   if (vWin.y > yMin) {
     vec2 g = vWin / cellR;
     vec2 id = floor(g);
@@ -63,7 +67,10 @@ if (vWall > 0.5) {
     float r = wHash(vec2(id.y * 3.7, vSeed * 21.3));
     float r2 = wHash(id * 1.7 + vSeed * 7.3);
     float lit = step(0.5, r) * (0.35 + 0.5 * r2);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.90, 0.84), fm * 0.6);
+    // Per-building frame tint: warm cream to cool grey, so neighbouring blocks
+    // differ in their window frames too.
+    vec3 frameTint = mix(vec3(0.93, 0.90, 0.84), vec3(0.80, 0.77, 0.70), wHash(vec2(vSeed * 5.3, 9.1)));
+    diffuseColor.rgb = mix(diffuseColor.rgb, frameTint, fm * 0.6);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.94, 0.89), sm * 0.55);
     // Glass: pale sky colour by day (brighter toward the top, per-window variation),
     // dim blue at night so the warm lit windows still read.
@@ -77,6 +84,17 @@ if (vWall > 0.5) {
     // Diagonal sky reflection streak on the glass.
     float hl = smoothstep(0.30, 0.38, f.x + 0.45 * f.y) * (1.0 - smoothstep(0.46, 0.54, f.x + 0.45 * f.y));
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.92, 0.97), hl * m * (1.0 - uNight) * 0.55);
+    // Per-floor tone: each floor row sits slightly darker or lighter, so tall
+    // facades read as stacked floors instead of one flat wall.
+    float bandTone = wHash(vec2(id.y * 2.9 + vSeed * 11.7, 4.3));
+    diffuseColor.rgb *= 0.95 + 0.10 * bandTone;
+    // Office blocks: every few rows get a warm accent spandrel band, so whole
+    // buildings differ in colour, not only in window tint.
+    if (vKind > 1.5 && vKind < 2.5) {
+      float accent = step(0.80, wHash(vec2(id.y * 5.1 + vSeed * 3.1, 6.7)));
+      float band = (1.0 - smoothstep(0.015, 0.05, abs(f.y - 0.10))) * (1.0 - pane - frame);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.48, 0.30), clamp(band, 0.0, 1.0) * accent * fade * 0.55);
+    }
     // Street level of homes: coloured shutters flank the window.
     if (vKind < 1.5 && vWin.y < 3.4) {
       float sh = wHash(vec2(id.x * 3.1, vSeed * 5.7));
