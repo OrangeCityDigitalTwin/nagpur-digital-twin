@@ -1,13 +1,15 @@
-/** The main panel: a left panel on desktop, a bottom sheet on phones, with four tabs. */
+/** The main panel: a left panel on desktop, a bottom sheet on phones, with five tabs. */
 import { useRef, type ReactNode } from 'react'
+import { BookOpen, Building2, ChevronDown, ChevronUp, IndianRupee, Route, TrainFront } from 'lucide-react'
 
-export type Tab = 'trip' | 'stations' | 'city' | 'learn'
+export type Tab = 'fares' | 'trip' | 'stations' | 'city' | 'learn'
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'trip', label: 'Plan a trip' },
-  { id: 'stations', label: 'Stations' },
-  { id: 'city', label: 'City' },
-  { id: 'learn', label: 'Learn' },
+const TABS: { id: Tab; label: string; Icon: typeof Route }[] = [
+  { id: 'fares', label: 'Fares', Icon: IndianRupee },
+  { id: 'trip', label: 'Trips', Icon: Route },
+  { id: 'stations', label: 'Stations', Icon: TrainFront },
+  { id: 'city', label: 'City', Icon: Building2 },
+  { id: 'learn', label: 'Learn', Icon: BookOpen },
 ]
 
 interface Props {
@@ -37,6 +39,12 @@ export function Panel({ tab, onTab, expanded, onExpanded, isPhone, children }: P
 
   return (
     <div id="ui-panel" className={`ui-panel${expanded ? ' expanded' : ''}`} aria-label="City panel">
+      {!isPhone && (
+        <button type="button" className="ui-brand" aria-expanded={expanded} aria-label={expanded ? 'Fold the panel' : 'Open the panel'} onClick={() => onExpanded(!expanded)}>
+          <span><strong>Orange City Digital Twin</strong><small>Nagpur, the Orange City of India</small></span>
+          {expanded ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
+        </button>
+      )}
       {isPhone && (
         <>
           <button
@@ -62,13 +70,14 @@ export function Panel({ tab, onTab, expanded, onExpanded, isPhone, children }: P
             role="tab"
             aria-selected={tab === t.id}
             className={`ui-btn ui-tab${tab === t.id ? ' active' : ''}`}
-            onClick={() => { onTab(t.id); if (isPhone && !expanded) onExpanded(true) }}
+            onClick={() => { if (expanded && tab === t.id && isPhone) onExpanded(false); else { onTab(t.id); onExpanded(true) } }}
           >
+            <t.Icon size={18} aria-hidden="true" />
             {t.label}
           </button>
         ))}
       </div>
-      <div className="ui-scroll" style={{ flex: '0 1 auto', padding: '10px 12px 14px' }}>{children}</div>
+      {(isPhone || expanded) && <div className="ui-scroll" style={{ flex: '0 1 auto', padding: '10px 12px 14px' }}>{children}</div>}
     </div>
   )
 }

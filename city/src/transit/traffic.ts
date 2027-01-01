@@ -41,10 +41,18 @@ const HEAD_OFFSET: Record<VehicleKind, [number, number, number]> = {
   bus: [0, 1.0, -5.3],
 }
 /** Cap on the fleet so the draw and CPU cost stay small. */
-const FLEET_CAP = 260
+const FLEET_CAP = 420
 /** Street lamps: one post every this many metres of major street, capped. */
 const LAMP_STEP = 15
 const LAMP_CAP = 240
+/** People on the footpaths, capped so the frame stays light. */
+const PEOPLE_CAP = 260
+/** Bus stops every this many metres along a street, first one this far in. */
+const BUS_STOP_STEP = 380
+const BUS_STOP_START = 140
+/** Clothing colours for the pedestrians, plus the shared skin tone. */
+const CLOTHES = ['#d94f30', '#3b6ea8', '#e8e4d8', '#4a5560', '#f2c230', '#7a4a2f', '#5a8f4e', '#b04a7a']
+const SKIN = '#b98a63'
 
 interface Vehicle {
   kind: VehicleKind
@@ -52,6 +60,21 @@ interface Vehicle {
   s: number
   dir: 1 | -1
   speed: number
+}
+
+/** One pedestrian: walks along the footpath of a road, turning around at both ends. */
+interface Ped {
+  road: number
+  s: number
+  dir: 1 | -1
+  speed: number
+  side: 1 | -1
+}
+
+/** Bus dwell state: how long the bus waits at its next stop, and where that stop is. */
+interface BusState {
+  dwell: number
+  next: number
 }
 
 interface RoadGeo {
@@ -231,14 +254,23 @@ function kindFor(roadIndex: number, vehicleIndex: number, rec: RoadRec): Vehicle
   }
 }
 
-/** The fleet: every eligible street gets a vehicle, longest streets first, capped. */
+/** Believable density: streets closer to the camera get more vehicles than far ones. */
+function streetDensity(road: RoadGeo, rec: RoadRec): number {
+  const mid = road.points[Math.floor(road.points.length / 2)]
+  const d = Math.hypot(mid[0], mid[1])
+  const tier = d < 500 ? 0 : d < 1500 ? 1 : d < 3500 ? 2 : 3
+  const count = tier === 0 ? 5 : tier === 1 ? 3 : tier === 2 ? 2 : 1
+  return count + (rec.class <= 1 ? 1 : 0)
+}
+
+/** The fleet: every eligible street gets a vehicle, closest streets first, capped. */
 function buildFleet(roads: RoadGeo[], records: RoadRec[]): Vehicle[] {
   const eligible: number[] = []
   for (let ri = 0; ri < records.length; ri++) {
     const min = records[ri].class <= 2 ? 40 : 80
     if (roads[ri].len >= min) eligible.push(ri)
   }
-  eligible.sort((a, b) => roads[b].len - roads[a].len)
+  eligible.sort((a, b) => streetDensity(roads[b], records[b]) - streetDensity(roads[a], records[a]))
   const counts = new Map<number, number>()
   let used = 0
   for (const ri of eligible) {
@@ -248,8 +280,9 @@ function buildFleet(roads: RoadGeo[], records: RoadRec[]): Vehicle[] {
   }
   for (const ri of eligible) {
     if (used >= FLEET_CAP) break
-    counts.set(ri, 2)
-    used++
+    const add = Math.min(streetDensity(roads[ri], records[ri]), FLEET_CAP - used)
+    counts.set(ri, (counts.get(ri) ?? 0) + add)
+    used += add
   }
   const fleet: Vehicle[] = []
   for (const [ri, count] of counts) {
@@ -286,6 +319,10 @@ export function createTraffic(parent: THREE.Object3D): Traffic {
   let lampHeads: THREE.InstancedMesh | null = null
   let lampPools: THREE.InstancedMesh | null = null
   let headPools: THREE.InstancedMesh | null = null
+  let people: Ped[] = []
+  let pedBodies: THREE.InstancedMesh | null = null
+  let pedHeads: THREE.InstancedMesh | null = null
+  const busStates = new Map<Vehicle, BusState>()
   let lastNow = -1
   const tmpM = new THREE.Matrix4()
   const tmpT = new THREE.Matrix4()
@@ -331,6 +368,97 @@ export function createTraffic(parent: THREE.Object3D): Traffic {
     if (headPools) headPools.instanceMatrix.needsUpdate = true
   }
 
+  function writePeople(): void {
+    if (!pedBodies && !pedHeads) return
+    people.forEach((p, i) => {
+      const road = roads[p.road]
+      const at = sample(road, p.s)
+      const travelX = at.dx * p.dir
+      const travelZ = at.dz * p.dir
+      const verge = roadWidth(records[p.road]) / 2 + 1.6
+      // Footpath on the given side, walking along the travel direction.
+      const sideX = -travelZ * p.side
+      const sideZ = travelX * p.side
+      tmpP.set(at.x + sideX * verge, 0, at.z + sideZ * verge)
+      tmpQ.setFromAxisAngle(up, Math.atan2(-travelX, -travelZ))
+      tmpM.compose(tmpP, tmpQ, tmpS)
+      if (pedBodies) pedBodies.setMatrixAt(i, tmpM)
+      if (pedHeads) pedHeads.setMatrixAt(i, tmpM)
+    })
+    if (pedBodies) pedBodies.instanceMatrix.needsUpdate = true
+    if (pedHeads) pedHeads.instanceMatrix.needsUpdate = true
+  }
+
+  /** Pedestrians on the footpaths, denser near the camera, capped. */
+  function buildPeople(): void {
+    people = []
+    const eligible: number[] = []
+    for (let ri = 0; ri < records.length; ri++) {
+      if (records[ri].class < 1 || records[ri].class > 3) continue
+      if (roads[ri].len < 120) continue
+      eligible.push(ri)
+    }
+    eligible.sort((a, b) => {
+      const ma = roads[a].points[Math.floor(roads[a].points.length / 2)]
+      const mb = roads[b].points[Math.floor(roads[b].points.length / 2)]
+      return Math.hypot(ma[0], ma[1]) - Math.hypot(mb[0], mb[1])
+    })
+    for (const ri of eligible) {
+      if (people.length >= PEOPLE_CAP) break
+      const mid = roads[ri].points[Math.floor(roads[ri].points.length / 2)]
+      const d = Math.hypot(mid[0], mid[1])
+      const count = d < 500 ? 6 : d < 1500 ? 4 : d < 3500 ? 2 : 1
+      for (let k = 0; k < count && people.length < PEOPLE_CAP; k++) {
+        const seed = deterministic(ri * 31 + k * 7)
+        people.push({
+          road: ri,
+          s: seed * roads[ri].len,
+          dir: k % 2 === 0 ? 1 : -1,
+          speed: 1.1 + seed * 0.5,
+          side: k % 3 === 0 ? -1 : 1,
+        })
+      }
+    }
+    if (people.length === 0) return
+    const torso = new THREE.BoxGeometry(0.36, 0.8, 0.24)
+    torso.translate(0, 0.4, 0)
+    const bodyMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9 })
+    pedBodies = new THREE.InstancedMesh(torso, bodyMat, Math.max(1, people.length))
+    pedBodies.name = 'people-bodies'
+    pedBodies.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    pedBodies.castShadow = true
+    const cloth = new THREE.Color()
+    people.forEach((_, i) => pedBodies!.setColorAt(i, cloth.set(CLOTHES[i % CLOTHES.length])))
+    parent.add(pedBodies)
+    const head = new THREE.BoxGeometry(0.2, 0.22, 0.18)
+    head.translate(0, 0.95, 0)
+    pedHeads = new THREE.InstancedMesh(head, new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.85 }), Math.max(1, people.length))
+    pedHeads.name = 'people-heads'
+    pedHeads.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    parent.add(pedHeads)
+    writePeople()
+  }
+
+  /** Bus stops along a road: every BUS_STOP_STEP metres from BUS_STOP_START. */
+  function stopsFor(road: RoadGeo): number[] {
+    const stops: number[] = []
+    for (let st = BUS_STOP_START; st < road.len; st += BUS_STOP_STEP) stops.push(st)
+    return stops.length > 0 ? stops : [road.len / 2]
+  }
+
+  /** Every bus gets its next stop; it slows, dwells, then rolls on. */
+  function buildBusStops(): void {
+    busStates.clear()
+    for (const v of vehicles) {
+      if (v.kind !== 'bus') continue
+      const road = roads[v.road]
+      const stops = stopsFor(road)
+      const ahead = (st: number): number =>
+        v.dir === 1 ? (st - v.s + road.len) % road.len : (v.s - st + road.len) % road.len
+      busStates.set(v, { dwell: 0, next: stops.find(st => ahead(st) > 0) ?? stops[0] })
+    }
+  }
+
   async function init(): Promise<void> {
     const [models, file] = await Promise.all([
       Promise.all(KIND_ORDER.map(kind => loadModel(MODEL_FOR[kind]))),
@@ -370,6 +498,8 @@ export function createTraffic(parent: THREE.Object3D): Traffic {
     headPools.name = 'headlight-pools'
     headPools.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     parent.add(headPools)
+    buildPeople()
+    buildBusStops()
     writeInstances(false)
   }
 
@@ -425,11 +555,6 @@ export function createTraffic(parent: THREE.Object3D): Traffic {
       lampPools?.setMatrixAt(i, tmpM.makeTranslation(spot.hx, 0.06, spot.hz))
     })
     if (lampPools !== null) parent.add(lampPools)
-    console.log('lamp probe', spots.length, JSON.stringify(spots[0]), JSON.stringify(spots[1]))
-    console.log(
-      'parent probe',
-      parent.children.map(c => `${c.name}:${c.visible}:${(c as THREE.InstancedMesh).isInstancedMesh === true ? 'inst' : 'mesh'}`).join(','),
-    )
   }
 
   function update(nowMs: number): void {
@@ -439,10 +564,39 @@ export function createTraffic(parent: THREE.Object3D): Traffic {
     if (vehicles.length > 0) {
       for (const v of vehicles) {
         const road = roads[v.road]
-        v.s = (v.s + v.speed * v.dir * dt + road.len) % road.len
+        let speed = v.speed
+        const st = v.kind === 'bus' ? busStates.get(v) : undefined
+        if (st) {
+          if (st.dwell > 0) {
+            st.dwell -= dt
+            speed = 0
+          } else {
+            const ahead = v.dir === 1 ? (st.next - v.s + road.len) % road.len : (v.s - st.next + road.len) % road.len
+            // Ease into the stop over the last 25 m, then dwell like a real city bus.
+            if (ahead < 25) speed *= Math.max(0.05, ahead / 25)
+            if (ahead < 3) {
+              st.dwell = 4 + deterministic(v.road * 13 + v.s) * 5
+              const stops = stopsFor(road)
+              const idx = stops.indexOf(st.next)
+              st.next = stops[(idx + 1) % stops.length]
+            }
+          }
+        }
+        v.s = (v.s + speed * v.dir * dt + road.len) % road.len
       }
       writeInstances(night)
       if (headMesh) headMesh.visible = night
+    }
+    if (people.length > 0) {
+      for (const p of people) {
+        const road = roads[p.road]
+        p.s += p.speed * p.dir * dt
+        // Walk the footpath and turn back at the ends of the street.
+        if (p.s > road.len - 2) p.dir = -1
+        if (p.s < 2) p.dir = 1
+        p.s = Math.max(2, Math.min(road.len - 2, p.s))
+      }
+      writePeople()
     }
     if (lampHeads) lampHeads.visible = night
     if (lampPools) lampPools.visible = night
@@ -470,6 +624,14 @@ export function createTraffic(parent: THREE.Object3D): Traffic {
     }
     lampPosts = null
     lampHeads = null
+    for (const ped of [pedBodies, pedHeads]) {
+      if (ped === null) continue
+      parent.remove(ped)
+      ped.geometry.dispose()
+      ;(ped.material as THREE.Material).dispose()
+    }
+    pedBodies = null
+    pedHeads = null
     if (roadMesh) {
       parent.remove(roadMesh)
       roadMesh.geometry.dispose()

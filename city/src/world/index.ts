@@ -5,6 +5,7 @@ import { BaseLayer } from './base'
 import type { BaseData } from './base'
 import { CameraRig } from './cameras'
 import { Lamps } from './lamps'
+import { loadModel } from '../transit/models'
 import { QualityGate } from './quality'
 import { SkyDome, paletteFor, solar, sunVector } from './sky'
 import { TileManager } from './tiles'
@@ -20,9 +21,21 @@ interface IndexData {
 
 interface PlacesData {
   landmarks: [string, string, number, number, string][]
+  buildings?: [string, number, number, number, number][]
 }
 
 const KIND_LABELS = ['House', 'Flats', 'Commercial', 'Civic', 'Industrial', 'Religious', 'Station', 'Roof']
+
+// Landmarks with a Blender model: places.json name -> model file. The plain tile
+// box at their spot is collapsed so the model replaces it.
+const LANDMARK_MODELS: [string, string][] = [
+  ['Zero Mile Stone', 'zero-mile-stone'],
+  ['Deekshabhoomi', 'deekshabhoomi'],
+  ['Vidhan Bhavan', 'vidhan-bhavan'],
+  ['DRM Central Railway', 'nagpur-junction'],
+  ['Sitabuldi Fort', 'sitabuldi-fort'],
+]
+const LANDMARK_HIDE_RADIUS = 40
 
 export function createWorld(canvas: HTMLCanvasElement): World {
   const params = new URLSearchParams(window.location.search)
@@ -70,6 +83,10 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   let base: BaseLayer | null = null
   let lamps: Lamps | null = null
   let landmarkMesh: THREE.InstancedMesh | null = null
+  const landmarkGroup = new THREE.Group()
+  landmarkGroup.name = 'landmark-models'
+  scene.add(landmarkGroup)
+  const landmarkSpots: { x: number; z: number }[] = []
   const layerOn: Record<Layer, boolean> = {
     buildings: true, roads: true, metro: true, water: true, parks: true, trees: true, traffic: true, people: true, labels: true,
   }
@@ -259,6 +276,24 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     landmarkMesh.instanceMatrix.needsUpdate = true
     landmarkMesh.name = 'landmarks'
     scene.add(landmarkMesh)
+    // Place the Blender models at their landmark spots, front facing the city centre.
+    const findSpot = (name: string): { x: number; z: number } | undefined => {
+      const lm = landmarkData.find((l) => l[0] === name)
+      if (lm) return { x: lm[2], z: lm[3] }
+      const b = (places.buildings ?? []).find((bb) => bb[0] === name)
+      return b ? { x: b[1], z: b[2] } : undefined
+    }
+    for (const [name, file] of LANDMARK_MODELS) {
+      const spot = findSpot(name)
+      if (!spot) continue
+      landmarkSpots.push(spot)
+      loadModel(file).then((obj) => {
+        obj.position.set(spot.x, 0, spot.z)
+        obj.rotation.y = Math.atan2(spot.x, spot.z)
+        obj.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true } })
+        landmarkGroup.add(obj)
+      }).catch(() => undefined)
+    }
     applyLayers()
     // Tour stops: landmarks spread across the city.
     const stops = landmarkData.filter((_, i) => i % 24 === 0).slice(0, 12).map((lm) => ({ x: lm[2], z: lm[3] }))
@@ -271,6 +306,31 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   let firstFrameMs = -1
   let firstTileMs = -1
   const worldStart = performance.now()
+  /** Collapse the plain tile boxes that sit on a landmark spot, so the model shows. */
+  const hideLandmarkBoxes = (entry: TileEntry): void => {
+    if (landmarkSpots.length === 0) return
+    const hit: number[] = []
+    entry.buildingMetas.forEach((meta, bi) => {
+      if (landmarkSpots.some((s) => Math.hypot(meta.x - s.x, meta.z - s.z) < LANDMARK_HIDE_RADIUS)) hit.push(bi)
+    })
+    if (hit.length === 0) return
+    const geo = entry.buildings.geometry as THREE.BufferGeometry
+    const pos = geo.getAttribute('position') as THREE.BufferAttribute
+    const index = geo.getIndex()
+    const ids = entry.buildingTriIds
+    const arr = pos.array as Float32Array
+    for (let f = 0; f < ids.length; f++) {
+      if (!hit.includes(ids[f])) continue
+      for (let k = 0; k < 3; k++) {
+        const v = index ? index.getX(f * 3 + k) : f * 3 + k
+        arr[v * 3] = 0
+        arr[v * 3 + 1] = -100
+        arr[v * 3 + 2] = 0
+      }
+    }
+    pos.needsUpdate = true
+    geo.computeBoundingSphere()
+  }
   tiles.onTile = (entry, isReplace) => {
     if (!isReplace) {
       scene.add(entry.group)
@@ -279,6 +339,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       if (tileCount >= 3) markReady()
     }
     applyTileLayer(entry)
+    hideLandmarkBoxes(entry)
   }
   tiles.onLost = markReady
   window.setTimeout(markReady, 9000)
@@ -300,6 +361,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       base.roads.visible = layerOn.roads
     }
     if (landmarkMesh) landmarkMesh.visible = layerOn.labels
+    landmarkGroup.visible = layerOn.buildings
   }
 
   let paletteTimer = 999

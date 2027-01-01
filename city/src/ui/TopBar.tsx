@@ -39,6 +39,7 @@ interface Props {
   weather: Weather
   layers: Record<Layer, boolean>
   trainsRunning: number
+  rideNext: string
   shareUrl: string
   isPhone: boolean
   onTime(min: number): void
@@ -174,6 +175,11 @@ export function TopBar(p: Props) {
             ))}
             {p.mode === 'ride' && (
               <button type="button" className="ui-btn" aria-pressed={p.inCab} onClick={() => p.onCab(!p.inCab)}>In the cab</button>
+            )}
+            {p.mode === 'ride' && p.rideNext !== '' && (
+              <span className="ui-btn" style={{ pointerEvents: 'none' }} title="Next stop of the train you are riding">
+                Next · {p.rideNext}
+              </span>
             )}
           </div>
           <div className="ui-section-title" style={{ margin: '2px 0 0' }}>Weather</div>

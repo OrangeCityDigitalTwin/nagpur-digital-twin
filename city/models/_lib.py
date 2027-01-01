@@ -69,6 +69,44 @@ def box(name, size, loc, mat=None, bevel_width=0.0, segments=1, rot=(0.0, 0.0, 0
     return obj
 
 
+def sphere(name, radius, loc, mat=None, segments=16, rings=8, scale=(1.0, 1.0, 1.0), rot=(0.0, 0.0, 0.0)):
+    """A sphere, optionally scaled non-uniformly (a dome: scale z < 1)."""
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=segments, ring_count=rings, radius=radius, location=loc, rotation=rot)
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.scale = scale
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    if mat is not None:
+        obj.data.materials.append(mat)
+    return obj
+
+
+def arch(name, span, length, thick, segments, loc, mat):
+    """A segmented arch: boxes laid along a circular arc spanning X, rising in Z."""
+    objs = []
+    r = span / 2.0
+    for i in range(segments):
+        # Angle from pi (left springing) to 0 (right springing), over the top.
+        a = math.pi * (1.0 - i / (segments - 1))
+        cx = r * math.cos(a)
+        cz = r * math.sin(a)
+        seg_len = span / segments * 1.3
+        obj = box(f'{name}-{i}', (seg_len, length, thick), (cx, 0, cz), mat, bevel_width=0.02)
+        obj.rotation_euler = (0, -(a + math.pi / 2), 0)
+        objs.append(obj)
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.join()
+    joined = bpy.context.active_object
+    joined.name = name
+    joined.location = loc
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    joined.location = loc
+    return joined
+
+
 def cylinder(name, radius, depth, loc, mat=None, verts=10, rot=(0.0, 0.0, 0.0), bevel_width=0.0):
     bpy.ops.mesh.primitive_cylinder_add(vertices=verts, radius=radius, depth=depth, location=loc, rotation=rot)
     obj = bpy.context.active_object
@@ -78,6 +116,24 @@ def cylinder(name, radius, depth, loc, mat=None, verts=10, rot=(0.0, 0.0, 0.0), 
     if mat is not None:
         obj.data.materials.append(mat)
     return obj
+
+
+def join(name, objs):
+    """Join mesh objects that share one material into a single node.
+
+    The scene bakes one color per mesh, so boxes may only be joined when they
+    carry the same material; fewer nodes also keeps the GLB small.
+    """
+    if len(objs) < 2:
+        return objs[0]
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.join()
+    joined = bpy.context.active_object
+    joined.name = name
+    return joined
 
 
 def export(name):
@@ -118,6 +174,9 @@ def preview(name, cam_loc=(10.0, -12.0, 6.0), target=(0.0, 0.0, 1.5), res=(640, 
     bg.inputs[0].default_value = (0.75, 0.78, 0.82, 1.0)
     bg.inputs[1].default_value = 0.8
 
+    old_sun = bpy.data.objects.get('Sun')
+    if old_sun is not None:
+        bpy.data.objects.remove(old_sun)
     sun_data = bpy.data.lights.new('Sun', type='SUN')
     sun_data.energy = 3.0
     sun_data.angle = math.radians(8)
@@ -130,6 +189,11 @@ def preview(name, cam_loc=(10.0, -12.0, 6.0), target=(0.0, 0.0, 1.5), res=(640, 
         # Keep the ground top just below z=0: a surface exactly coplanar with the
         # model's own top face renders black in Cycles.
         box('ground', (60, 60, 0.1), (0, 0, -0.08), ground_mat)
+    else:
+        # A second preview call in the same script would still see the first ground.
+        old = bpy.data.objects.get('ground')
+        if old is not None:
+            bpy.data.objects.remove(old)
 
     cam_data = bpy.data.cameras.new('Camera')
     cam = bpy.data.objects.new('Camera', cam_data)

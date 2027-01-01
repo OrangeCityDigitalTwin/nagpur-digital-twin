@@ -9,3 +9,6 @@ shots
 test-results
 .claude
 city/dist
+__pycache__/
+*.pyc
+/*shot*.mjs

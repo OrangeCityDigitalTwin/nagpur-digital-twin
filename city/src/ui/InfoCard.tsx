@@ -14,9 +14,10 @@ interface Props {
   picked: Picked
   onClose(): void
   onFly(at: { x: number; z: number }): void
+  onFares?(): void
 }
 
-export function InfoCard({ picked, onClose, onFly }: Props) {
+export function InfoCard({ picked, onClose, onFly, onFares }: Props) {
   return (
     <div className="ui-card ui-info-card" role="dialog" aria-label={`About: ${picked.title}`}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
@@ -36,6 +37,7 @@ export function InfoCard({ picked, onClose, onFly }: Props) {
       <button type="button" className="ui-btn" style={{ marginTop: 8, padding: '4px 10px', fontSize: 13 }} onClick={() => onFly(picked.at)}>
         Fly there
       </button>
+      {onFares && <button type="button" className="ui-primary" style={{ marginLeft: 8, fontSize: 13 }} onClick={onFares}>Fares from here</button>}
     </div>
   )
 }

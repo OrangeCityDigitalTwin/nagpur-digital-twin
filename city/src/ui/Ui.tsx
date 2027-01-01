@@ -10,6 +10,8 @@ import { Loading } from './Loading'
 import { TopBar } from './TopBar'
 import { Panel, type Tab } from './Panel'
 import { TripPlanner } from './TripPlanner'
+import { FaresTab } from './FaresTab'
+import { loadFares, type FareTable } from './lib/fares'
 import { StationsTab } from './StationsTab'
 import { CityTab } from './CityTab'
 import { LearnTab } from './LearnTab'
@@ -19,10 +21,15 @@ import type { CityData } from './stand-in/data'
 import { cityData } from './stand-in/data'
 import { describePlace } from './lib/notes'
 import { loadTickets, saveTickets, loadMarket, saveMarket, marketPrice, type Ticket, type MarketOffer } from './lib/store'
+import { stationSigns } from './stationSigns'
 import { ticketCode } from './lib/qr'
 import { timeHM } from './lib/format'
 
 const ALL_LAYERS: Layer[] = ['buildings', 'roads', 'metro', 'water', 'parks', 'trees', 'traffic', 'people', 'labels']
+
+function isPhoneNow(): boolean {
+  return window.matchMedia('(max-width: 767px)').matches
+}
 
 function newId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -42,8 +49,12 @@ interface Props {
 export function Ui({ world, transit }: Props) {
   const [ready, setReady] = useState(false)
   const [data, setData] = useState<CityData | null>(null)
-  const [tab, setTab] = useState<Tab>('trip')
-  const [sheetExpanded, setSheetExpanded] = useState(false)
+  const [tab, setTab] = useState<Tab>('fares')
+  const [fares, setFares] = useState<FareTable | null>(null)
+  const [faresFailed, setFaresFailed] = useState(false)
+  const [fareFrom, setFareFrom] = useState('Sitabuldi')
+  const [fareTo, setFareTo] = useState('Airport')
+  const [sheetExpanded, setSheetExpanded] = useState(() => !window.matchMedia('(max-width: 767px)').matches)
   const [isPhone, setIsPhone] = useState(() => window.matchMedia('(max-width: 767px)').matches)
   const [mode, setMode] = useState<ViewMode>('orbit')
   const [inCab, setInCab] = useState(false)
@@ -51,6 +62,7 @@ export function Ui({ world, transit }: Props) {
   const [layers, setLayers] = useState<Record<Layer, boolean>>(() => Object.fromEntries(ALL_LAYERS.map((l) => [l, true])) as Record<Layer, boolean>)
   const [simNow, setSimNow] = useState(() => world.clock.now())
   const [speed, setSpeed] = useState(1)
+  const [rideNext, setRideNext] = useState('')
   const [heading, setHeading] = useState(0)
   const [trainsRunning, setTrainsRunning] = useState(0)
   const [picked, setPicked] = useState<Picked | undefined>(undefined)
@@ -81,8 +93,18 @@ export function Ui({ world, transit }: Props) {
   useEffect(() => {
     let live = true
     void cityData().then((d) => { if (live) setData(d) })
+    void loadFares().then((f) => { if (live) { setFares(f); setFaresFailed(!f) } })
     return () => { live = false }
   }, [])
+
+  // names above the stations
+  const signs = useRef<ReturnType<typeof stationSigns> | null>(null)
+  useEffect(() => {
+    if (!ready) return
+    const made = stationSigns(world, transit.stations)
+    signs.current = made
+    return () => { made.remove(); signs.current = null }
+  }, [ready, world, transit])
 
   // one-second tick: clock, heading, trains running
   useEffect(() => {
@@ -91,7 +113,10 @@ export function Ui({ world, transit }: Props) {
       const dir = new THREE.Vector3()
       world.camera.getWorldDirection(dir)
       setHeading(Math.atan2(dir.x, -dir.z))
-      setTrainsRunning(transit.trains().length)
+      const trains = transit.trains()
+      setTrainsRunning(trains.length)
+      const nextId = trains[0]?.next ?? ''
+      setRideNext(nextId === '' ? '' : transit.stations.find((s) => s.id === nextId)?.name ?? '')
     }
     tick()
     const id = window.setInterval(tick, 1000)
@@ -155,12 +180,13 @@ export function Ui({ world, transit }: Props) {
         if (e.key === 'Escape') el?.blur()
         return
       }
-      if (e.key === 't') setTab('trip')
-      else if (e.key === 's') { setTab('stations'); window.requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input[aria-label="Search stations in English or Marathi"]')?.focus()) }
-      else if (e.key === 'c') setTab('city')
-      else if (e.key === 'l') setTab('learn')
-      else if (e.key === '/') { e.preventDefault(); setTab('stations'); window.requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input[aria-label="Search stations in English or Marathi"]')?.focus()) }
-      else if (e.key === 'Escape') { setPicked(undefined); setAbout(false); setSheetExpanded(false) }
+      if (e.key === 'f') { setTab('fares'); setSheetExpanded(true) }
+      else if (e.key === 't') { setTab('trip'); setSheetExpanded(true) }
+      else if (e.key === 's') { setTab('stations'); setSheetExpanded(true); window.requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input[aria-label="Search stations in English or Marathi"]')?.focus()) }
+      else if (e.key === 'c') { setTab('city'); setSheetExpanded(true) }
+      else if (e.key === 'l') { setTab('learn'); setSheetExpanded(true) }
+      else if (e.key === '/') { e.preventDefault(); setTab('stations'); setSheetExpanded(true); window.requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input[aria-label="Search stations in English or Marathi"]')?.focus()) }
+      else if (e.key === 'Escape') { setPicked(undefined); setAbout(false); if (isPhoneNow()) setSheetExpanded(false) }
       else if (e.key === '+' || e.key === '=') zoom(-240)
       else if (e.key === '-') zoom(240)
     }
@@ -195,7 +221,27 @@ export function Ui({ world, transit }: Props) {
     return `${window.location.origin}${window.location.pathname}?${out.toString()}`
   }
 
+  /** The planner's trips with the fares of the table. */
+  function withFares(found: Trip[]): Trip[] {
+    return found.map((t) => {
+      const f = t.legs.length ? fares?.fare(t.legs[0].from.name, t.legs[t.legs.length - 1].to.name) : undefined
+      return f === undefined ? t : { ...t, fare: f }
+    })
+  }
+
+  function buyFare(a: string, b: string): void {
+    const fare = fares?.fare(a, b)
+    const s = (n: string) => transit.stations.find((x) => x.name === n)
+    const from = s(a)
+    const to = s(b)
+    // the planner may pick a neighbouring station: take only a trip between exactly these two
+    const found = withFares(from && to ? transit.plan(from.at, to.at, simNow) : []).find((t) => t.legs.length > 0 && t.legs[0].from.name === a && t.legs[t.legs.length - 1].to.name === b)
+    if (found) buyTicket(found)
+    else if (from && to && fare !== undefined) buyTicket({ legs: [{ line: from.line, from, to, toward: to.name, departs: simNow, arrives: simNow, stops: 1 }], walkMetres: 0, departs: simNow, arrives: simNow, fare })
+  }
+
   function buyTicket(trip: Trip): void {
+    setTab('trip')
     const id = newId()
     const t: Ticket = {
       id,
@@ -300,6 +346,7 @@ export function Ui({ world, transit }: Props) {
         weather={weather}
         layers={layers}
         trainsRunning={trainsRunning}
+        rideNext={rideNext}
         shareUrl={shareUrl()}
         isPhone={isPhone}
         onTime={(min) => {
@@ -313,6 +360,9 @@ export function Ui({ world, transit }: Props) {
           setMode(next)
           setInCab(false)
           world.setMode(next)
+          const running = transit.trains()
+          if (next === 'ride') { if (running.length > 0) world.follow(running[0].object) }
+          else world.follow(undefined)
         }}
         onCab={(on) => {
           setInCab(on)
@@ -325,6 +375,7 @@ export function Ui({ world, transit }: Props) {
           const next = { ...layers, [l]: on }
           setLayers(next)
           world.setLayer(l, on)
+          if (l === 'labels') signs.current?.show(on)
         }}
         onLocate={() => { void world.flyTo({ x: 0, z: 0 }, { distance: 520, pitch: 0.3, seconds: 1.2 }) }}
         onZoom={zoom}
@@ -341,6 +392,7 @@ export function Ui({ world, transit }: Props) {
       />
 
       <Panel tab={tab} onTab={setTab} expanded={sheetExpanded} onExpanded={setSheetExpanded} isPhone={isPhone}>
+        {tab === 'fares' && <FaresTab table={fares} failed={faresFailed} from={fareFrom} to={fareTo} onFrom={setFareFrom} onTo={setFareTo} onBuy={buyFare} />}
         {tab === 'trip' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <TripPlanner
@@ -358,7 +410,7 @@ export function Ui({ world, transit }: Props) {
               pickTarget={pickTarget}
               onPickTarget={setPickTarget}
               trips={trips}
-              onPlan={(f, t, at) => { setTrips(transit.plan(f, t, at)); setShowTickets(true); if (isPhone) setSheetExpanded(true) }}
+              onPlan={(f, t, at) => { setTrips(withFares(transit.plan(f, t, at))); setShowTickets(true); if (isPhone) setSheetExpanded(true) }}
               onSee={(trip) => { void seeTrip(trip) }}
               onBuy={buyTicket}
             />
@@ -407,18 +459,19 @@ export function Ui({ world, transit }: Props) {
         <InfoCard
           picked={picked}
           onClose={() => setPicked(undefined)}
+          onFares={picked.kind === 'station' && fares?.names.includes(picked.title) ? () => { setFareFrom(picked.title); setTab('fares'); setSheetExpanded(true); setPicked(undefined) } : undefined}
           onFly={(at) => { void world.flyTo(at, { distance: 240, pitch: 0.32, seconds: 1.2 }) }}
         />
       )}
 
       {about && (
         <div role="dialog" aria-modal="true" aria-label="About this simulation" className="ui-card" style={{ position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', zIndex: 60, width: 340, maxWidth: '92vw', display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <strong style={{ fontSize: 16 }}>Nagpur in 3D</strong>
+          <strong style={{ fontSize: 16 }}>Orange City Digital Twin</strong>
           <span style={{ fontSize: 13.5, lineHeight: 1.55 }}>
             A playful 3D model of central Nagpur around Sitabuldi. Buildings and streets come from OpenStreetMap data; the metro lines, times and crowds are simulated for play.
           </span>
           <div style={{ fontSize: 13 }}>
-            <strong>Keyboard:</strong> <strong>T</strong> trip planner · <strong>S</strong> stations · <strong>C</strong> city · <strong>L</strong> learn · <strong>/</strong> search stations · <strong>Esc</strong> close · <strong>+</strong> / <strong>−</strong> zoom
+            <strong>Keyboard:</strong> <strong>F</strong> fares · <strong>T</strong> trip planner · <strong>S</strong> stations · <strong>C</strong> city · <strong>L</strong> learn · <strong>/</strong> search stations · <strong>Esc</strong> close · <strong>+</strong> / <strong>−</strong> zoom
           </div>
           <span style={{ fontSize: 13 }}>
             Map data © OpenStreetMap contributors —{' '}

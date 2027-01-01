@@ -266,13 +266,16 @@ export class CameraRig {
     } else if (this.mode === 'ride' && this.followTarget) {
       const p = this.followTarget.position
       const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(this.followTarget.quaternion)
-      const behind = this.followCab ? 0.1 : this.followDistance
-      this.camera.position.set(
-        p.x - dir.x * behind + (this.followCab ? 0 : 0),
-        p.y + (this.followCab ? 2.2 : this.followDistance * 0.45),
-        p.z - dir.z * behind,
-      )
-      this.camera.lookAt(p.x + dir.x * 6, p.y + 1.5, p.z + dir.z * 6)
+      if (this.followCab) {
+        // DEBUG: look back at the train from 20 m ahead to see what is in front of it.
+        console.log('RIDE dbg', this.followCab, p.x.toFixed(1), p.y.toFixed(1), p.z.toFixed(1), dir.x.toFixed(2), dir.z.toFixed(2))
+        this.camera.position.set(p.x + dir.x * 20, p.y + 6, p.z + dir.z * 20)
+        this.camera.lookAt(p.x, p.y + 2, p.z)
+      } else {
+        // Chase view: behind and above the tail, looking past the whole train.
+        this.camera.position.set(p.x - dir.x * 34, p.y + 12, p.z - dir.z * 34)
+        this.camera.lookAt(p.x + dir.x * 8, p.y + 2, p.z + dir.z * 8)
+      }
     } else if (this.mode === 'tour' && this.tourStops.length > 0) {
       this.tourTimer += dt
       if (this.tourTimer > 14) {

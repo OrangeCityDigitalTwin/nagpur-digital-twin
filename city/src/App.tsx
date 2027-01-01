@@ -21,7 +21,7 @@ export default function App() {
 
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-[#dfe7ec]">
-      <canvas ref={canvasRef} className="block h-full w-full" />
+      <canvas id="scene-canvas" ref={canvasRef} className="block h-full w-full" />
       {failed ? <NoWebGL /> : parts && <Ui world={parts.world} transit={parts.transit} />}
     </div>
   )
