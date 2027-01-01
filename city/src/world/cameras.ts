@@ -63,16 +63,15 @@ export class CameraRig {
     dom.addEventListener('contextmenu', this.onContextMenu)
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
-    // Opening framing: the Sitabuldi viaduct and station in the middle, a train on the
-    // track, coloured houses and the park beyond, the skyline in the fog. On a portrait
-    // phone the target sits a few steps north of the station, so the station lands in
-    // the upper half and the street-level city fills the lower half. With reduced
-    // motion the glide is skipped and the first frame is the settled view.
+    // Opening framing: on a wide screen the viaduct leads from the foreground to the
+    // Sitabuldi station; on a portrait phone both halls lie across the middle. No tall
+    // building may stand in the foreground. With reduced motion the glide is skipped.
     const portrait = camera.aspect < 0.85
-    this.introEndDist = portrait ? 165 : 185
-    this.introEndPolar = portrait ? 1.18 : 1.22
-    this.introEndAz = portrait ? 2.75 : 2.62
-    this.introTarget.set(portrait ? 43 : 29, 0, portrait ? -21 : 13)
+    this.introEndDist = portrait ? 190 : 200
+    this.introEndPolar = portrait ? 1.1 : 1.15
+    this.introEndAz = portrait ? 0.85 : 1.6
+    this.introStartAz = this.introEndAz - 0.4
+    this.introTarget.set(29, 0, 13)
     this.intro = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
     this.introT = 0
     this.target.copy(this.introTarget)

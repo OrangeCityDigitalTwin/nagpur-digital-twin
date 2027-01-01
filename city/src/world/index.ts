@@ -108,7 +108,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   scene.add(camera)
 
   // Clock: simulated time offset from real time. ?t=18.5 sets the starting hour of the day.
-  // Until the visitor chooses a time, the opening view uses golden-hour light.
+  // Until the visitor chooses a time, the opening view uses bright morning light.
   let simOffset = 0
   let simSpeed = 1
   let timeChosen = false
@@ -121,17 +121,9 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     timeChosen = true
   }
   if (!timeChosen) {
-    // Golden-hour default: the warmest evening of the day, so the first view is golden hour.
+    // 08:30 in Nagpur: warm low light, but bright enough to show the colours of the city.
     const now0 = new Date()
-    const midnightUtc = Date.UTC(now0.getUTCFullYear(), now0.getUTCMonth(), now0.getUTCDate())
-    let best = midnightUtc + 18 * 3600000
-    let bestScore = -1
-    for (let step = 0; step < 48; step++) {
-      const ms = midnightUtc + step * 1800000
-      const score = paletteFor(ms, lat, lon).golden + (step >= 30 ? 0.02 : 0) // prefer evening over morning
-      if (score > bestScore) { bestScore = score; best = ms }
-    }
-    simOffset = best - Date.now()
+    simOffset = Date.UTC(now0.getUTCFullYear(), now0.getUTCMonth(), now0.getUTCDate()) + 3 * 3600000 - Date.now()
   }
   const clock: World['clock'] = {
     now: () => Date.now() + simOffset,

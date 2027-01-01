@@ -50,7 +50,7 @@ interface Props {
 export function Ui({ world, transit }: Props) {
   const [ready, setReady] = useState(false)
   const [data, setData] = useState<CityData | null>(null)
-  const [tab, setTab] = useState<Tab>('trip')
+  const [tab, setTab] = useState<Tab>('fares')
   const [fares, setFares] = useState<FareTable | null>(null)
   const [faresFailed, setFaresFailed] = useState(false)
   const [refs, setRefs] = useState<RefDoc | null>(null)
