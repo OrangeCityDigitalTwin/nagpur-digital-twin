@@ -6,7 +6,7 @@ import type { Spot } from '../contract'
 import { makeBuildingMaterial, makeRoadMaterial } from './materials'
 import { makeTreeMeshes } from './trees'
 import type { BuildingMeta, RoadMeta } from './builders'
-import type { TileResult, TileStage, WorkerOut } from './workerTypes'
+import type { LampSpotOut, TileResult, TileStage, WorkerOut } from './workerTypes'
 
 export interface TileEntry {
   key: string; col: number; row: number; stage: TileStage
@@ -18,6 +18,8 @@ export interface TileEntry {
   buildingTriIds: Uint32Array
   roadTriIds: Uint32Array
   buildingCount: number
+  /** Street lamp spots on this tile's residential streets. */
+  lampSpots: LampSpotOut[]
   /** 0..1 growth of the houses out of the ground; 1 once grown. */
   growT: number
 }
@@ -63,6 +65,8 @@ export class TileManager {
   radius = 3200
   nearRadius = 1500
   onTile: ((entry: TileEntry, isReplace: boolean) => void) | null = null
+  /** Fires when a tile is evicted, so its street lamps can be dropped with it. */
+  onTileRemove: ((entry: TileEntry) => void) | null = null
   /** Set when a file could not be loaded after its retries; the page keeps going without it. */
   onMissing: ((note: string) => void) | null = null
   buildingCount = 0
@@ -188,6 +192,7 @@ export class TileManager {
       buildingTriIds: result.building.ids,
       roadTriIds: result.roads.ids,
       buildingCount: result.building.buildings.length,
+      lampSpots: result.lampSpots ?? [],
       growT: result.detail === 'block' ? 0 : 1,
     }
     buildings.userData.tile = entry
@@ -221,6 +226,7 @@ export class TileManager {
     entry.buildingTriIds = result.building.ids
     entry.roadTriIds = result.roads.ids
     entry.buildingCount = result.building.buildings.length
+    entry.lampSpots = result.lampSpots ?? []
     this.buildingCount += entry.buildingCount
     buildings.userData.tile = entry
     roads.userData.tile = entry
@@ -247,6 +253,7 @@ export class TileManager {
     if (!entry) return
     this.entries.delete(key)
     this.buildingCount -= entry.buildingCount
+    this.onTileRemove?.(entry)
     entry.group.removeFromParent()
     entry.buildings.geometry.dispose()
     entry.roads.geometry.dispose()

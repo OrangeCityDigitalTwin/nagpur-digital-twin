@@ -192,16 +192,24 @@ export function flatMaterial(opts: { transparent?: boolean; opacity?: number } =
   })
 }
 
+export interface GroundMaterial {
+  material: THREE.MeshLambertMaterial
+  setNight(n: number): void
+}
+
 /** Ground surface with a subtle world-space noise so open ground reads as terrain, not a flat plane. */
-export function makeGroundMaterial(): THREE.MeshLambertMaterial {
+export function makeGroundMaterial(): GroundMaterial {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true })
+  const uniforms = { uNight: { value: 0 } }
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.uNight = uniforms.uNight
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGroundPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGroundPos = (modelMatrix * vec4(transformed, 1.0)).xyz;')
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', /* glsl */ `#include <common>
 varying vec3 vGroundPos;
+uniform float uNight;
 // Sin-free hashes: sin() of large world coordinates degenerates on some GL drivers.
 float gHash2(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -236,9 +244,36 @@ vec2 gd = abs(fract(gp + 0.5) - 0.5);
 float joint = 1.0 - smoothstep(0.015, 0.05, min(gd.x, gd.y));
 float jfade = 1.0 - smoothstep(150.0, 500.0, length(vGroundPos - cameraPosition));
 diffuseColor.rgb *= 1.0 - joint * pave * 0.14 * jfade;
+// Distant city fabric: beyond the loaded tile ring the ground used to read as bare
+// tan desert. Here it becomes a grid of city blocks — per-cell tone, occasional
+// park-green cells, and street lines along the cell borders — fading in with
+// camera distance so nearby ground never shows the pattern.
+float dcam = length(vGroundPos.xz - cameraPosition.xz);
+float fabric = smoothstep(2200.0, 3400.0, dcam);
+if (fabric > 0.001) {
+  vec2 fc = vGroundPos.xz / 92.0;
+  vec2 cellId = floor(fc);
+  float cellR = gHash2(cellId * 1.7 + 5.3);
+  float cellR2 = gHash2(cellId * 3.9 + 17.7);
+  vec3 blockTint = mix(vec3(0.74, 0.69, 0.60), vec3(0.60, 0.57, 0.52), cellR);
+  vec3 parkTint = mix(vec3(0.30, 0.42, 0.24), vec3(0.24, 0.34, 0.20), cellR2);
+  blockTint = mix(blockTint, parkTint, step(0.88, cellR2));
+  float cellNoise = gNoise2(vGroundPos.xz * 0.02 + 4.2);
+  blockTint *= 0.94 + 0.12 * cellNoise;
+  vec2 gc = abs(fract(fc + 0.5) - 0.5) * 92.0;
+  float street = 1.0 - smoothstep(2.5, 6.0, min(gc.x, gc.y));
+  blockTint = mix(blockTint, blockTint * 0.68, street);
+  // Night: the distant blocks carry a faint warm streetlight glow, so the unloaded
+  // ring reads as a sleeping city instead of a black void.
+  blockTint *= 1.0 + uNight * vec3(0.5, 0.34, 0.16) * cellR;
+  diffuseColor.rgb = mix(diffuseColor.rgb, blockTint * (1.0 + grain * 0.3), fabric);
+}
 `)
   }
-  return material
+  return {
+    material,
+    setNight(n: number): void { uniforms.uNight.value = Math.min(1, Math.max(0, n)) },
+  }
 }
 
 export interface WaterMaterial {

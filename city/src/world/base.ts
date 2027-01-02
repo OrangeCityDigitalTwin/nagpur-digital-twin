@@ -3,8 +3,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { buildPolygons, buildRibbon, buildRoads, buildTrees } from './builders'
 import { flatMaterial, makeGroundMaterial, makeRoadMaterial, makeWaterMaterial } from './materials'
-import type { RoadMaterial } from './materials'
-import type { WaterMaterial } from './materials'
+import type { GroundMaterial, RoadMaterial, WaterMaterial } from './materials'
 import { makeTreeMeshes, sampleAreaTrees } from './trees'
 import type { MeshPack, TreeInstances } from './builders'
 
@@ -45,6 +44,7 @@ export class BaseLayer {
   water: THREE.Mesh
   waterMat: WaterMaterial
   roadMat: RoadMaterial
+  groundMat: GroundMaterial
   parks: THREE.Mesh
   forest: THREE.Mesh
   treesMesh: THREE.Group
@@ -79,7 +79,8 @@ export class BaseLayer {
       gColor[i * 3] = c.r; gColor[i * 3 + 1] = c.g; gColor[i * 3 + 2] = c.b
     }
     ground.setAttribute('color', new THREE.BufferAttribute(gColor, 3))
-    const groundMesh = new THREE.Mesh(ground, makeGroundMaterial())
+    this.groundMat = makeGroundMaterial()
+    const groundMesh = new THREE.Mesh(ground, this.groundMat.material)
     groundMesh.position.y = -0.05
     groundMesh.receiveShadow = true
     groundMesh.name = 'ground'
@@ -235,8 +236,9 @@ export class BaseLayer {
     if (canopy.instanceColor) canopy.instanceColor.needsUpdate = true
   }
 
-  /** Night dims the bright kerb and footpath colours so roads read dark. */
-  setNight(n: number): void { this.roadMat.setNight(n) }
+  /** Night dims the bright kerb and footpath colours so roads read dark; the distant
+      ground ring picks up its faint warm city glow. */
+  setNight(n: number): void { this.roadMat.setNight(n); this.groundMat.setNight(n) }
 
   dispose(): void {
     this.group.traverse((o) => {
@@ -245,6 +247,7 @@ export class BaseLayer {
     })
     this.waterMat.material.dispose()
     this.roadMat.material.dispose()
+    this.groundMat.material.dispose()
     this.group.removeFromParent()
   }
 }

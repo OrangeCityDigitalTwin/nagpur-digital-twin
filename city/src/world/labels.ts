@@ -40,10 +40,10 @@ const KIND_PREFER: Record<string, number> = {
 
 /** Keeps a sign name short enough to stay inside the on-screen width cap. */
 function fitName(name: string): string {
-  if (name.length <= 16) return name
-  const cut = name.slice(0, 16)
+  if (name.length <= 24) return name
+  const cut = name.slice(0, 24)
   const sp = cut.lastIndexOf(' ')
-  return (sp >= 6 ? cut.slice(0, sp) : cut) + '…'
+  return (sp >= 8 ? cut.slice(0, sp) : cut) + '…'
 }
 
 interface KindStyle { bg: string; icon: string }
@@ -327,10 +327,11 @@ export function placeLabels(host: LabelHost, rows: LabelRow[]): { show(on: boole
     const phone = cam.aspect < 0.9
     const edges = chromeEdge(vp, phone)
     const cap = phone ? 4 : 12
-    // The phone cap is wider than before (140 instead of 130): at 130 the cap shrank
-    // most pills enough that their text fell under the readability floor and every
-    // place name disappeared from the phone map, leaving only the station chips.
-    const widthCap = phone ? 140 : 180
+    // The phone cap is wider than before (165 instead of 140): at 140 long place names
+    // truncated to two or three characters of meaning ("Lot…", "Sitabuldi…") — with the
+    // name budget raised to 24 chars the wider cap lets full names through, and the
+    // readability floor still hides pills that would be too small to read.
+    const widthCap = phone ? 165 : 210
     // The phone text floor is 10 px instead of 11: the same pills that were readable
     // ghosts on a desktop no longer vanish entirely on a small screen.
     const textFloor = phone ? 10 : 11
@@ -362,7 +363,7 @@ export function placeLabels(host: LabelHost, rows: LabelRow[]): { show(on: boole
       e.sp.scale.set(e.sp.userData.size[0] * h, e.sp.userData.size[1] * h, 1)
       let hx = e.sp.scale.x / 2 / Math.max(1, e.d * tanHalf * cam.aspect)
       let hy = e.sp.scale.y / 2 / Math.max(1, e.d * tanHalf)
-      // Cap the on-screen width at 180 px on desktop and 140 px on a phone.
+      // Cap the on-screen width at 210 px on desktop and 165 px on a phone.
       const widthPx = hx * vp.w
       if (widthPx > widthCap) {
         const s = widthCap / widthPx

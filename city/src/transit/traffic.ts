@@ -54,7 +54,7 @@ const NEAR_RADIUS = 1100
 const LAMP_STEP = 15
 const LAMP_CAP = 240
 /** People on the footpaths, capped so the frame stays light. */
-const PEOPLE_CAP = 820
+const PEOPLE_CAP = 960
 /** Bus stops every this many metres along a street, first one this far in. */
 const BUS_STOP_STEP = 380
 const BUS_STOP_START = 140
@@ -342,6 +342,8 @@ export interface Traffic {
   update: (nowMs: number) => void
   ready: Promise<void>
   dispose: () => void
+  /** A point on the nearest sidewalk to `near`, for placing street-level props. */
+  roadside: (near: { x: number; z: number }) => { x: number; z: number; yaw: number } | null
 }
 
 /**
@@ -382,7 +384,27 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera, sta
   /** A zero-scale matrix far below the city: the instance exists but draws nothing. */
   const hideMatrix = new THREE.Matrix4()
 
-  function writeInstances(night: boolean): void {
+  /** A point on the nearest sidewalk to `near`, for placing street-level props. */
+  function roadside(near: { x: number; z: number }): { x: number; z: number; yaw: number } | null {
+    let ri = -1
+    let bestD = Infinity
+    let bestS = 0
+    for (let i = 0; i < roads.length; i++) {
+      const road = roads[i]
+      for (let j = 0; j < road.points.length; j++) {
+        const d = Math.hypot(road.points[j][0] - near.x, road.points[j][1] - near.z)
+        if (d < bestD) { bestD = d; ri = i; bestS = road.cum[j] }
+      }
+    }
+    // Anything farther than a block away is not "beside" the place asked about.
+    if (ri < 0 || bestD > 250) return null
+    const road = roads[ri]
+    const at = sample(road, bestS)
+    const verge = roadWidth(records[ri]) / 2 + 2.4
+    return { x: at.x - at.dz * verge, z: at.z + at.dx * verge, yaw: Math.atan2(at.dx, at.dz) }
+  }
+
+  function writeInstances(fade: number): void {
     const counts = new Map<VehicleKind, number>()
     vehicles.forEach((v, i) => {
       const mesh = meshes.get(v.kind)
@@ -413,7 +435,7 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera, sta
       counts.set(v.kind, slot + 1)
       if (headMesh) {
         const [hx, hy, hz] = HEAD_OFFSET[v.kind]
-        const g = night ? 1.9 : 1
+        const g = 1 + 0.9 * fade
         tmpT.makeTranslation(hx, hy, hz)
         headMesh.setMatrixAt(i, tmpM.clone().multiply(tmpT).scale(tmpGlow.set(g, g, g)))
       }
@@ -461,7 +483,9 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera, sta
     people = []
     const eligible: number[] = []
     for (let ri = 0; ri < records.length; ri++) {
-      if (records[ri].class < 1 || records[ri].class > 3) continue
+      // Class-4 lanes join too: the small streets around the stations were dead
+      // ground at street level, so they get a thinning of pedestrians.
+      if (records[ri].class < 1 || records[ri].class > 4) continue
       if (roads[ri].len < 120) continue
       eligible.push(ri)
     }
@@ -474,7 +498,8 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera, sta
       if (people.length >= PEOPLE_CAP) break
       const mid = roads[ri].points[Math.floor(roads[ri].points.length / 2)]
       const d = Math.hypot(mid[0], mid[1])
-      const count = d < 500 ? 22 : d < 1500 ? 10 : d < 3500 ? 4 : 2
+      const base = d < 500 ? 22 : d < 1500 ? 10 : d < 3500 ? 4 : 2
+      const count = records[ri].class >= 4 ? Math.max(1, Math.round(base * 0.5)) : base
       for (let k = 0; k < count && people.length < PEOPLE_CAP; k++) {
         const seed = deterministic(ri * 31 + k * 7)
         people.push({
@@ -630,7 +655,7 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera, sta
     parent.add(headPools)
     buildPeople()
     buildBusStops()
-    writeInstances(false)
+    writeInstances(0)
   }
 
   /** Street lamps along the major streets: one instanced post and one glowing head. */
@@ -736,7 +761,11 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera, sta
     start()
     const dt = lastNow < 0 ? 0 : Math.min(2, Math.max(0, (nowMs - lastNow) / 1000))
     lastNow = nowMs
-    const night = daylightAt(nowMs) < 0.45
+    const daylight = daylightAt(nowMs)
+    const night = daylight < 0.45
+    // Headlight and lamp pools fade in with the dark instead of switching on full
+    // brightness: at full opacity the basic-material planes read as blown-out slabs.
+    const fade = Math.max(0, Math.min(1, (0.45 - daylight) / 0.25))
     if (vehicles.length > 0) {
       for (const v of vehicles) {
         const road = roads[v.road]
@@ -760,7 +789,7 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera, sta
         }
         v.s = (v.s + speed * v.dir * dt + road.len) % road.len
       }
-      writeInstances(night)
+      writeInstances(fade)
       if (headMesh) headMesh.visible = night
     }
     if (people.length > 0) {
@@ -775,8 +804,14 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera, sta
       writePeople()
     }
     if (lampHeads) lampHeads.visible = night
-    if (lampPools) lampPools.visible = night
-    if (headPools) headPools.visible = night
+    if (lampPools) {
+      lampPools.visible = night
+      ;(lampPools.material as THREE.MeshBasicMaterial).opacity = 0.32 * fade
+    }
+    if (headPools) {
+      headPools.visible = night
+      ;(headPools.material as THREE.MeshBasicMaterial).opacity = 0.3 * fade
+    }
   }
 
   function dispose(): void {
@@ -816,5 +851,5 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera, sta
     }
   }
 
-  return { update, ready, dispose }
+  return { update, ready, dispose, roadside }
 }

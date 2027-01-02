@@ -2,7 +2,7 @@
 import { fetchJson } from '../net'
 import { buildBuildings, buildRoads, buildTrees, mulberry } from './builders'
 import type { BuildingInput, RoadInput, TreeInput } from './builders'
-import type { TileRequest, TileResult, TileStage, WorkerIn, WorkerOut } from './workerTypes'
+import type { LampSpotOut, TileRequest, TileResult, TileStage, WorkerIn, WorkerOut } from './workerTypes'
 
 interface WorkerScope {
   postMessage(message: WorkerOut, transfer?: Transferable[]): void
@@ -161,6 +161,36 @@ function generateTrees(roads: RoadInput[], seed: number): TreeInput[] {
   return trees
 }
 
+/** Street lamps on the tile's own streets: cls 3 and 4 roads (the residential grid) get
+ *  alternating-side lamps, so a night view of a neighbourhood is not a field of black
+ *  bands between the lit main roads. Capped per tile to keep the instance budget small. */
+function generateLampSpots(roads: RoadInput[], seed: number): LampSpotOut[] {
+  const spots: LampSpotOut[] = []
+  const rnd = mulberry(seed)
+  const ordered = [...roads].sort((a, b) => a.cls - b.cls)
+  for (const road of ordered) {
+    if (road.cls < 3 || road.pts.length < 2) continue
+    const hw = road.width / 2 + 1.3
+    const spacing = road.cls === 3 ? 44 + rnd() * 16 : 34 + rnd() * 14
+    let side = 1
+    for (let i = 0; i + 1 < road.pts.length && spots.length < 64; i++) {
+      const p = road.pts[i], q = road.pts[i + 1]
+      const dx = q[0] - p[0], dz = q[1] - p[1]
+      const len = Math.hypot(dx, dz)
+      if (len < 10) continue
+      const ux = dx / len, uz = dz / len
+      const nx = -uz, nz = ux
+      let t = 8 + rnd() * 12
+      while (t + 16 < len && spots.length < 64) {
+        spots.push({ x: p[0] + ux * t + nx * side * hw, z: p[1] + uz * t + nz * side * hw, ang: Math.atan2(nz, nx) })
+        side = -side
+        t += spacing + rnd() * 10
+      }
+    }
+  }
+  return spots
+}
+
 const NO_TREES: TreeInput[] = []
 
 function decodeTile(data: { b: number[][]; r: number[][]; t: number[][] }, col: number, row: number, detail: TileStage): TileResult {
@@ -202,7 +232,8 @@ function decodeTile(data: { b: number[][]; r: number[][]; t: number[][] }, col: 
   const building = buildBuildings(buildings, detail !== 'block')
   const packedRoads = buildRoads(roads, true, near)
   const packedTrees = buildTrees(trees.length ? trees : NO_TREES)
-  return { type: 'tile', col, row, detail, building, roads: packedRoads, trees: packedTrees }
+  const lampSpots = generateLampSpots(roads, 777 + col * 13 + row * 29)
+  return { type: 'tile', col, row, detail, building, roads: packedRoads, trees: packedTrees, lampSpots }
 }
 
 /** Fetches a tile file with retries; a tile that never arrives is left out. */

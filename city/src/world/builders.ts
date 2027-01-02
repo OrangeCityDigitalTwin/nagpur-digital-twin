@@ -433,9 +433,16 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boole
   let roofTri = triBase + edge * 6 + 6
   for (const t of tris) {
     const a = pts[t[0]], b2 = pts[t[1]], c = pts[t[2]]
-    const ia = buf.addVertex([a[0], h, a[1]], [0, 1, 0], roofColor, [0, 0], b.seed, 0)
-    const ib = buf.addVertex([b2[0], h, b2[1]], [0, 1, 0], roofColor, [0, 0], b.seed, 0)
-    const ic = buf.addVertex([c[0], h, c[1]], [0, 1, 0], roofColor, [0, 0], b.seed, 0)
+    // Per-triangle tone patchwork: the centroid snapped to a ~14 m grid and hashed, so a
+    // large flat roof reads as a quilt of slightly different slabs instead of one
+    // featureless grey sheet.
+    const rcx = (a[0] + b2[0] + c[0]) / 3
+    const rcz = (a[1] + b2[1] + c[1]) / 3
+    const patch = 0.92 + 0.16 * hash1(Math.floor(rcx / 14) * 31.7 + Math.floor(rcz / 14) * 57.1 + b.seed * 11.3)
+    const triColor = shade(roofColor, patch)
+    const ia = buf.addVertex([a[0], h, a[1]], [0, 1, 0], triColor, [0, 0], b.seed, 0)
+    const ib = buf.addVertex([b2[0], h, b2[1]], [0, 1, 0], triColor, [0, 0], b.seed, 0)
+    const ic = buf.addVertex([c[0], h, c[1]], [0, 1, 0], triColor, [0, 0], b.seed, 0)
     buf.addTri(ia, ib, ic, [0, 1, 0], roofTri)
     roofTri += 2
   }

@@ -224,37 +224,56 @@ export class CameraRig {
     }
   }
 
-  /** Walk mode should open onto a street, not a facade: cast rays in eight directions from the
-   * spawn, face the one with the longest clear run, and step back only if even that is
-   * blocked at arm's length. Tiles and station meshes stream in after the mode switch, so
-   * this re-runs while the spawn is still fresh. */
+  /** Walk mode should open onto a street, not a facade or a parked scooter: score candidate
+   * spots by how open their surroundings are in a full ring of eight directions — at the
+   * spawn and one step back — and stand where the view is clearest, facing the most open
+   * direction. Tiles and station meshes stream in after the mode switch, so this re-runs
+   * while the spawn is still fresh. */
   private clearSpawn(): void {
     if (this.scene === null) return
     const ray = new THREE.Raycaster()
-    ray.far = 24
+    // A long horizon: with a short far the 24 m clamp tied every open direction at the
+    // same score and the tie broke toward whatever direction came first, so the spawn
+    // could face a wall while a real street stood open further out.
+    ray.far = 60
+    const firstHit = (from: THREE.Vector3, dir: THREE.Vector3): number => {
+      ray.set(from, dir)
+      const hit = ray.intersectObjects(this.scene!.children, true)
+        .find((h) => h.object instanceof THREE.Mesh && h.object.visible)
+      return hit ? hit.distance : ray.far
+    }
+    // A spot is scored by the nearest obstacle in a full ring of eight directions, so a
+    // wall or a market stall beside the spawn counts against it, not just one straight
+    // ahead. The most open direction of the ring becomes the facing.
+    const ring = (p: THREE.Vector3): { open: number; yaw: number } => {
+      let open = Infinity
+      let yaw = this.walkSpawnYaw
+      let best = -1
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI) / 4
+        const d = firstHit(p, new THREE.Vector3(-Math.sin(a), 0, -Math.cos(a)))
+        if (d < open) open = d
+        if (d > best) { best = d; yaw = a }
+      }
+      return { open, yaw }
+    }
+    // Station plazas are cluttered with street props — a parked scooter or a market stall
+    // right beside the spawn fills the frame. A small penalty keeps the walk near the
+    // point the user aimed at.
+    let bestPos = this.walkSpawn.clone()
     let bestYaw = this.yaw
-    let bestDist = -1
+    let bestScore = -1
+    const base = ring(this.walkSpawn)
+    if (base.open > bestScore) { bestScore = base.open; bestYaw = base.yaw; bestPos = this.walkSpawn.clone() }
     for (let i = 0; i < 8; i++) {
       const a = this.walkSpawnYaw + (i * Math.PI) / 4
-      const dir = new THREE.Vector3(-Math.sin(a), 0, -Math.cos(a))
-      ray.set(this.walkSpawn, dir)
-      const hit = ray.intersectObjects(this.scene.children, true)
-        .find((h) => h.object instanceof THREE.Mesh && h.object.visible)
-      const dist = hit ? hit.distance : ray.far
-      if (dist > bestDist) { bestDist = dist; bestYaw = a }
+      const p = this.walkSpawn.clone().addScaledVector(new THREE.Vector3(Math.sin(a), 0, Math.cos(a)), 6)
+      const r = ring(p)
+      const score = r.open - 6 * 0.05
+      if (score > bestScore) { bestScore = score; bestYaw = r.yaw; bestPos = p }
     }
     this.yaw = bestYaw
-    this.flyPos.copy(this.walkSpawn)
-    if (bestDist < 8) {
-      const fwd = new THREE.Vector3(-Math.sin(bestYaw), 0, -Math.cos(bestYaw))
-      for (let i = 0; i < 4; i++) {
-        ray.set(this.flyPos, fwd)
-        const blocked = ray.intersectObjects(this.scene.children, true)
-          .some((h) => h.object instanceof THREE.Mesh && h.object.visible)
-        if (!blocked) break
-        this.flyPos.addScaledVector(fwd, -3)
-      }
-    }
+    this.flyPos.copy(bestPos)
   }
 
   follow(target: THREE.Object3D | undefined, opts?: { distance?: number; cab?: boolean }): void {

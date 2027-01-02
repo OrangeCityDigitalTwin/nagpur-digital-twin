@@ -138,7 +138,7 @@ const PLACES: PropSpot[] = (() => {
 })()
 
 /** Street-level life around each station: an orange tree and a fruit cart beside the entrance. */
-function stationSpots(stations: StationInfo[]): PropSpot[] {
+function stationSpots(stations: StationInfo[], roadside?: (near: { x: number; z: number }) => { x: number; z: number; yaw: number } | null): PropSpot[] {
   const out: PropSpot[] = []
   stations.forEach((s, i) => {
     const prev = stations[i - 1]
@@ -152,15 +152,23 @@ function stationSpots(stations: StationInfo[]): PropSpot[] {
     const px = -dz
     const pz = dx
     const yaw = Math.atan2(dx, dz)
-    out.push({ file: 'orange-tree', label: `${s.name} orange tree`, x: s.at.x + px * 24 - dx * 12, z: s.at.z + pz * 24 - dz * 12, yaw, scale: 1.05 })
-    out.push({ file: 'fruit-cart', label: `${s.name} fruit cart`, x: s.at.x - px * 30 + dx * 14, z: s.at.z - pz * 30 + dz * 14, yaw: yaw + 0.7, scale: 1 })
-    out.push({ file: 'fruit-cart', label: `${s.name} crossing fruit cart`, x: s.at.x + px * 18 - dx * 26, z: s.at.z + pz * 18 - dz * 26, yaw: yaw + 2.1, scale: 1 })
+    const spot = roadside?.({ x: s.at.x, z: s.at.z })
+    if (spot !== null && spot !== undefined) {
+      // On the nearest sidewalk: the tree and carts face the street, not an empty plot.
+      out.push({ file: 'orange-tree', label: `${s.name} orange tree`, x: spot.x - dx * 8, z: spot.z - dz * 8, yaw: spot.yaw + 1.2, scale: 1.05 })
+      out.push({ file: 'fruit-cart', label: `${s.name} fruit cart`, x: spot.x + dx * 6, z: spot.z + dz * 6, yaw: spot.yaw - 0.5, scale: 1 })
+      out.push({ file: 'fruit-cart', label: `${s.name} crossing fruit cart`, x: spot.x - dx * 22, z: spot.z - dz * 22, yaw: spot.yaw + 2.1, scale: 1 })
+    } else {
+      out.push({ file: 'orange-tree', label: `${s.name} orange tree`, x: s.at.x + px * 24 - dx * 12, z: s.at.z + pz * 24 - dz * 12, yaw, scale: 1.05 })
+      out.push({ file: 'fruit-cart', label: `${s.name} fruit cart`, x: s.at.x - px * 30 + dx * 14, z: s.at.z - pz * 30 + dz * 14, yaw: yaw + 0.7, scale: 1 })
+      out.push({ file: 'fruit-cart', label: `${s.name} crossing fruit cart`, x: s.at.x + px * 18 - dx * 26, z: s.at.z + pz * 18 - dz * 26, yaw: yaw + 2.1, scale: 1 })
+    }
   })
   return out
 }
 
 /** Places every prop that loads; files that fail are simply left out. */
-export function loadProps(world: World, stations: StationInfo[]): Promise<void> {
+export function loadProps(world: World, stations: StationInfo[], roadside?: (near: { x: number; z: number }) => { x: number; z: number; yaw: number } | null): Promise<void> {
   const cache = new Map<string, THREE.Object3D | undefined>()
   const group = new THREE.Group()
   group.name = 'city-props'
@@ -209,6 +217,6 @@ export function loadProps(world: World, stations: StationInfo[]): Promise<void> 
     }
     group.add(obj)
   }
-  const spots = [...PLACES, ...stationSpots(stations)]
+  const spots = [...PLACES, ...stationSpots(stations, roadside)]
   return Promise.all(spots.map((spot, i) => place(spot, i).catch(() => undefined))).then(() => undefined)
 }

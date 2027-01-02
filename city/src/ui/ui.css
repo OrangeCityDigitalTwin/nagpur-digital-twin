@@ -197,7 +197,7 @@ body {
   font: inherit;
 }
 .ui-primary:hover { filter: brightness(0.93); }
-.ui-primary:disabled { background: #d8cfc4; color: #8b8177; cursor: not-allowed; }
+.ui-primary:disabled { background: #e8d9c4; color: #9c7a5e; cursor: not-allowed; }
 
 :focus-visible {
   outline: 3px solid var(--c-focus);
@@ -368,7 +368,8 @@ input[type="checkbox"] { accent-color: var(--c-accent); }
 }
 .ui-farebar-route > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-farebar-route > strong { margin-left: auto; color: var(--c-accent-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ui-farebar-buy { min-height: 48px; min-width: 104px; }
+/* nowrap: on a 360 px phone the label wrapped to two lines; the route span ellipsizes instead */
+.ui-farebar-buy { min-height: 48px; min-width: 104px; white-space: nowrap; }
 
 /* ---------- loading ---------- */
 

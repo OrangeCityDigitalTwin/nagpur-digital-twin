@@ -561,7 +561,12 @@ export function Ui({ world, transit }: Props) {
                   }
                 }, 90)
               }}
-              onSee={(trip) => { void seeTrip(trip) }}
+              onSee={(trip) => {
+                // on a phone the expanded sheet covers most of the screen: fold it away so the
+                // fly-over of the trip is actually visible while it flies
+                if (isPhone) setSheetExpanded(false)
+                void seeTrip(trip)
+              }}
               onBuy={buyTicket}
             />
             {(trips || showTickets) && (
@@ -618,6 +623,8 @@ export function Ui({ world, transit }: Props) {
           picked={picked}
           onClose={() => setPicked(undefined)}
           onFares={picked.kind === 'station' && fares?.names.includes(picked.title) ? () => { setFareFrom(picked.title); setTab('fares'); setSheetExpanded(true); setPicked(undefined) } : undefined}
+          // a moving train is not a place to plan from; every other pick can start a trip
+          onPlanFrom={picked.kind === 'train' ? undefined : (at) => { setFromPick(at); setFrom(''); setPickTarget(null); setPicked(undefined); setTab('trip'); setSheetExpanded(true) }}
           onFly={(at) => { void world.flyTo(at, { distance: 240, pitch: 0.32, seconds: 1.2 }) }}
         />
       )}

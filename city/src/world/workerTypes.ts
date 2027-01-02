@@ -10,10 +10,14 @@ export type WorkerIn = WorkerInit | TileRequest
 export interface WorkerMiss { type: 'miss'; col: number; row: number; note: string }
 export type WorkerOut = TileResult | WorkerMiss
 
+/** Street lamp spot from a tile: world position and head orientation. */
+export interface LampSpotOut { x: number; z: number; ang: number }
+
 export interface TileResult {
   type: 'tile'; col: number; row: number; detail: TileStage
   building: BuildingPack
   roads: MeshPack & { metas: { name: string; width: number; cls: number }[] }
   trees: TreeInstances
+  lampSpots: LampSpotOut[]
   timing?: { fetchMs: number; jsonMs: number; buildMs: number }
 }

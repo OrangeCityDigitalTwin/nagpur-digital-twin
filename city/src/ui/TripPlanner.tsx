@@ -1,11 +1,13 @@
 /** Trip planner: "Where to?" with ready examples, from/to (station, place or a picked point), up to three results. */
-import { useMemo, useState, type RefObject } from 'react'
+import { useEffect, useMemo, useState, type RefObject } from 'react'
 import { MapPin } from 'lucide-react'
 import type { Spot, StationInfo, Trip } from '../contract'
 import type { RawPlace } from './stand-in/data'
 import { timeHM, minutesBetween, money } from './lib/format'
 
 export const LINE_COLORS: Record<string, string> = { orange: '#f97316', aqua: '#06b6d4' }
+/** The line's name in words: the colour dot alone is not enough for a screen reader. */
+export const LINE_NAMES: Record<string, string> = { orange: 'Orange line', aqua: 'Aqua line' }
 
 /** Ready examples: one click plans the trip. */
 export const EXAMPLES: { label: string; from: string | Spot; to: string | Spot }[] = [
@@ -66,6 +68,8 @@ function suggestionList(stations: StationInfo[], places: RawPlace[], q: string):
 export function TripPlanner(p: Props) {
   const [useTime, setUseTime] = useState(false)
   const [atTime, setAtTime] = useState('')
+  // which departure of each route the "See the trip" / "Get a ticket" buttons act on
+  const [selDep, setSelDep] = useState<Record<string, number>>({})
 
   /** The simulated clock as hh:mm in India time, so "Leave at" starts at now. */
   function simHM(): string {
@@ -75,8 +79,22 @@ export function TripPlanner(p: Props) {
   const fromSug = useMemo(() => suggestionList(p.stations, p.places, p.from), [p.stations, p.places, p.from])
   const toSug = useMemo(() => suggestionList(p.stations, p.places, p.to), [p.stations, p.places, p.to])
 
-  function planWith(from: string, to: string): void {
-    if (!from.trim() || !to.trim()) return
+  // a new set of results resets the chosen departures
+  useEffect(() => { setSelDep({}) }, [p.trips])
+
+  /** A typed station or place wins; otherwise a point picked in the city is used. */
+  const fromVal: string | Spot = p.from.trim() !== '' ? p.from.trim() : p.fromPick ?? ''
+  const toVal: string | Spot = p.to.trim() !== '' ? p.to.trim() : p.toPick ?? ''
+  const canPlan = fromVal !== '' && toVal !== ''
+  /** The disabled button explains what is actually missing, not just the general case. */
+  const missingHint = fromVal === '' && toVal === ''
+    ? 'Type a station or place, or pick a point in the city with the map-pin button.'
+    : fromVal === ''
+      ? 'Type the From station or place, or pick its point with the map-pin button.'
+      : 'Type the To station or place, or pick its point with the map-pin button.'
+
+  function planWith(): void {
+    if (!canPlan) return
     let at = p.simNow
     if (useTime && /^\d{1,2}:\d{2}$/.test(atTime)) {
       const [h, m] = atTime.split(':').map(Number)
@@ -84,8 +102,26 @@ export function TripPlanner(p: Props) {
       const utcMidnight = Math.floor(p.simNow / 86_400_000) * 86_400_000
       at = utcMidnight + (h * 60 + m - 330) * 60_000
     }
-    p.onPlan(from.trim(), to.trim(), at)
+    p.onPlan(fromVal, toVal, at)
   }
+
+  /** Group identical routes (same ends and line) so one card shows the route with its
+   *  next departure times, instead of three cards that differ only by the minute. */
+  const groups = useMemo(() => {
+    const walk: Trip[] = []
+    const routes: { key: string; trips: Trip[] }[] = []
+    const index = new Map<string, { key: string; trips: Trip[] }>()
+    for (const t of p.trips ?? []) {
+      if (t.legs.length === 0) { walk.push(t); continue }
+      const first = t.legs[0]
+      const last = t.legs[t.legs.length - 1]
+      const key = `${first.from.id}|${last.to.id}|${first.line}`
+      let g = index.get(key)
+      if (g === undefined) { g = { key, trips: [] }; index.set(key, g); routes.push(g) }
+      g.trips.push(t)
+    }
+    return { walk, routes }
+  }, [p.trips])
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -95,7 +131,15 @@ export function TripPlanner(p: Props) {
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         {EXAMPLES.map((ex) => (
-          <button key={ex.label} type="button" className="ui-row" style={{ fontSize: 13.5 }} onClick={() => p.onPlan(ex.from, ex.to, p.simNow)}>
+          <button key={ex.label} type="button" className="ui-row" style={{ fontSize: 13.5 }} onClick={() => {
+            // fill the fields so the planner state matches the results below it: without this the
+            // fields stay empty, "Find trips" stays disabled and its hint reads as a contradiction
+            if (typeof ex.from === 'string') p.onFrom(ex.from)
+            else p.onFromPick(ex.from)
+            if (typeof ex.to === 'string') p.onTo(ex.to)
+            else p.onToPick(ex.to)
+            p.onPlan(ex.from, ex.to, p.simNow)
+          }}>
             <MapPin size={15} aria-hidden="true" style={{ flex: 'none' }} />
             {ex.label}
           </button>
@@ -143,51 +187,77 @@ export function TripPlanner(p: Props) {
           <span className="ui-muted">now</span>
         )}
       </label>
-      <button type="button" className="ui-primary" onClick={() => planWith(p.from, p.to)}>Find trips</button>
+      <button type="button" className="ui-primary" disabled={!canPlan} title={canPlan ? undefined : missingHint} onClick={planWith}>Find trips</button>
+      {!canPlan && (
+        <div className="ui-muted" style={{ fontSize: 12.5 }}>{missingHint}</div>
+      )}
 
       {p.trips && (
-        <div ref={p.resultsRef ?? undefined} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div ref={p.resultsRef ?? undefined} aria-live="polite" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div className="ui-section-title" style={{ margin: '4px 0 0' }}>Results</div>
           {p.trips.length === 0 && <div className="ui-muted">No trip found. Try another station or place.</div>}
-          {p.trips.map((trip, i) => (
-            <div key={i} className="ui-card" style={{ boxShadow: 'none', borderColor: 'var(--c-border)' }}>
-              {trip.legs.length === 0 ? (
-                <div style={{ fontSize: 13.5 }}>
-                  <strong>Walk</strong> · {trip.walkMetres} m · {timeHM(trip.departs)} → {timeHM(trip.arrives)} · {minutesBetween(trip.departs, trip.arrives)} min
-                </div>
-              ) : (
-                <>
-                  {trip.legs.map((leg, li) => (
-                    <div key={li} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '3px 0', fontSize: 13.5 }}>
-                      <span className="ui-line-dot" style={{ marginTop: 4, background: LINE_COLORS[leg.line] ?? '#8a8378' }} aria-hidden="true" />
-                      <span>
-                        <strong>{leg.from.name}</strong> → <strong>{leg.to.name}</strong> toward {leg.toward}
-                        <br />
-                        <span className="ui-muted">
-                          {leg.stops} stop{leg.stops === 1 ? '' : 's'} · {timeHM(leg.departs)} → {timeHM(leg.arrives)}
-                        </span>
-                      </span>
-                    </div>
-                  ))}
-                  {trip.walkMetres > 0 && (
-                    <div className="ui-muted" style={{ fontSize: 12.5 }}>Walk {trip.walkMetres} m at each end</div>
-                  )}
-                </>
-              )}
+          <span className="sr-only">{p.trips.length} trip{p.trips.length === 1 ? '' : 's'} found.</span>
+          {groups.walk.map((trip, i) => (
+            <div key={`walk-${i}`} className="ui-card" style={{ boxShadow: 'none', borderColor: 'var(--c-border)' }}>
+              <div style={{ fontSize: 13.5 }}>
+                <strong>Walk</strong> · {trip.walkMetres} m · {timeHM(trip.departs)} → {timeHM(trip.arrives)} · {minutesBetween(trip.departs, trip.arrives)} min
+              </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
-                <span style={{ fontSize: 13.5 }}>
-                  {minutesBetween(trip.departs, trip.arrives)} min · {trip.legs.length ? money(trip.fare) : 'free'}
-                </span>
-                <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+                <span style={{ fontSize: 13.5 }}>free</span>
+                <span style={{ marginLeft: 'auto' }}>
                   <button type="button" className="ui-btn ui-btn-outline" style={{ padding: '4px 10px', fontSize: 12.5 }} onClick={() => p.onSee(trip)}>See the trip</button>
-                  {/* a walk needs no ticket */}
-                  {trip.legs.length > 0 && (
-                    <button type="button" className="ui-btn ui-btn-outline" style={{ padding: '4px 10px', fontSize: 12.5 }} onClick={() => p.onBuy(trip)}>Get a ticket</button>
-                  )}
                 </span>
               </div>
             </div>
           ))}
+          {groups.routes.map((g) => {
+            const selIdx = Math.min(selDep[g.key] ?? 0, g.trips.length - 1)
+            const sel = g.trips[selIdx]
+            const first = sel.legs[0]
+            const last = sel.legs[sel.legs.length - 1]
+            return (
+              <div key={g.key} className="ui-card" style={{ boxShadow: 'none', borderColor: 'var(--c-border)' }}>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '3px 0', fontSize: 13.5 }}>
+                  <span className="ui-line-dot" style={{ marginTop: 4, background: LINE_COLORS[first.line] ?? '#8a8378' }} aria-hidden="true" />
+                  <span>
+                    <strong>{first.from.name}</strong> → <strong>{last.to.name}</strong> toward {first.toward}
+                    <br />
+                    <span className="ui-muted">
+                      {LINE_NAMES[first.line] ?? first.line} · {first.stops} stop{first.stops === 1 ? '' : 's'}
+                    </span>
+                  </span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+                  <span className="ui-muted" style={{ fontSize: 12.5 }}>Departs</span>
+                  {g.trips.map((t, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      className="ui-btn ui-btn-outline"
+                      style={{ padding: '3px 8px', fontSize: 12.5, fontVariantNumeric: 'tabular-nums' }}
+                      aria-pressed={i === selIdx}
+                      aria-label={`Departure at ${timeHM(t.departs)}`}
+                      onClick={() => setSelDep({ ...selDep, [g.key]: i })}
+                    >
+                      {timeHM(t.departs)}
+                    </button>
+                  ))}
+                </div>
+                {sel.walkMetres > 0 && (
+                  <div className="ui-muted" style={{ fontSize: 12.5 }}>Walk {sel.walkMetres} m at each end</div>
+                )}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
+                  <span style={{ fontSize: 13.5 }}>
+                    {minutesBetween(sel.departs, sel.arrives)} min · {money(sel.fare)}
+                  </span>
+                  <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+                    <button type="button" className="ui-btn ui-btn-outline" style={{ padding: '4px 10px', fontSize: 12.5 }} onClick={() => p.onSee(sel)}>See the trip</button>
+                    <button type="button" className="ui-btn ui-btn-outline" style={{ padding: '4px 10px', fontSize: 12.5 }} onClick={() => p.onBuy(sel)}>Get a ticket</button>
+                  </span>
+                </div>
+              </div>
+            )
+          })}
         </div>
       )}
     </div>

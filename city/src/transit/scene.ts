@@ -29,6 +29,9 @@ const ELEVATED_HEIGHT = [10.5, 14.5]
 const RAIL_RISE = 0.16
 /** How far a door panel slides when fully open. */
 const DOOR_SLIDE = 1.3
+/** Window-pane tint multiplier: dark glass by day, full amber at night. */
+const PANE_DAY = new THREE.Color('#59616b')
+const PANE_NIGHT = new THREE.Color('#ffffff')
 
 /** Platform people are drawn only while the camera is within this many metres of a station. */
 const PEOPLE_RADIUS = 700
@@ -55,6 +58,9 @@ interface LineScene {
   glowMesh: THREE.InstancedMesh | null
   midGlowMesh: THREE.InstancedMesh | null
   bandMesh: THREE.InstancedMesh | null
+  /** Window-pane materials: dark glass by day, warm amber at night. */
+  bandMat: THREE.MeshBasicMaterial | null
+  glowMat: THREE.MeshBasicMaterial | null
   signMesh: THREE.InstancedMesh | null
   signStripeMesh: THREE.InstancedMesh | null
   peopleMesh: THREE.InstancedMesh | null
@@ -62,6 +68,13 @@ interface LineScene {
   signalLightMesh: THREE.InstancedMesh | null
   lightsMesh: THREE.Mesh | null
   deckLightsMesh: THREE.Mesh | null
+  /** Deck edge strips in their own mesh: the colour is dimmed with the night factor. */
+  stripMesh: THREE.Mesh | null
+  stripMat: THREE.MeshStandardMaterial | null
+  /** Warm entrance lights and ground pools at each stair-tower door, night only. */
+  entranceMesh: THREE.Mesh | null
+  entrancePoolMesh: THREE.Mesh | null
+  entranceSpots: { x: number; z: number }[]
   headCapacity: number
   midCapacity: number
   doorCapacity: number
@@ -100,6 +113,8 @@ export interface TransitScene {
   stations(): StationInfo[]
   trains(): TrainInfo[]
   update(nowMs: number): void
+  /** Nearest sidewalk point to a spot, for placing street-level props. */
+  roadside(near: { x: number; z: number }): { x: number; z: number; yaw: number } | null
   ready: Promise<void>
   dispose(): void
 }
@@ -124,11 +139,20 @@ function bakePart(mesh: THREE.Mesh, color: THREE.Color): THREE.BufferGeometry {
 function meshColor(mesh: THREE.Mesh, stripe: THREE.Color | null): THREE.Color {
   const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial
   // The line band on each car carries the line colour, by mesh name or material name.
-  const named = mesh.name.startsWith('line') || mesh.name.startsWith('stripe')
+  const named = mesh.name.startsWith('line')
   if (stripe !== null && (named || mat.name === 'line')) return stripe
-  // The car body carries a strong tint of the line colour, so even a distant train
-  // reads as its line: Orange Line trains orange, Aqua Line aqua.
-  if (stripe !== null && mat.name === 'body') return stripe.clone().lerp(new THREE.Color('#f4f6f8'), 0.22)
+  // Parapet caps stay concrete: the line colour lives on the dimmable deck strip,
+  // so the viaduct edge never reads as a neon ribbon at day or night.
+  if (stripe !== null && mesh.name.startsWith('stripe')) return new THREE.Color('#d5ccbb')
+  // The car body carries a light tint of the line colour: real metro trains are
+  // silver with coloured doors, and a fully saturated body read as a toy at close
+  // range. The stripe is desaturated first — blending the saturated orange straight
+  // to silver turned the cars rose-salmon at ride range.
+  if (stripe !== null && mat.name === 'body') {
+    const hsl = { h: 0, s: 0, l: 0 }
+    stripe.getHSL(hsl)
+    return new THREE.Color().setHSL(hsl.h, Math.min(hsl.s, 0.34), hsl.l).lerp(new THREE.Color('#eef0f2'), 0.62)
+  }
   return mat.color !== undefined ? mat.color : new THREE.Color('#cccccc')
 }
 
@@ -283,7 +307,7 @@ function drawRoofCell(ctx: CanvasRenderingContext2D, x: number, y: number, w: nu
 }
 
 /** Builds one deck segment with its pier, or a plain at-grade track slab. */
-function addTrackPiece(ls: LineScene, geos: THREE.BufferGeometry[], midMetres: number, segLen: number): void {
+function addTrackPiece(ls: LineScene, geos: THREE.BufferGeometry[], stripGeos: THREE.BufferGeometry[], midMetres: number, segLen: number): void {
   const tp = pointAtExtended(ls.poly, midMetres)
   const h = heightAtKm(ls, midMetres / 1000)
   const yaw = Math.atan2(tp.tx, tp.tz)
@@ -303,11 +327,12 @@ function addTrackPiece(ls: LineScene, geos: THREE.BufferGeometry[], midMetres: n
       })
       // Line-colour edge strips: the elevated deck itself carries the line colour,
       // so the viaduct reads as an orange or aqua ribbon from the opening view.
+      // They live in their own mesh so the colour can be dimmed at night.
       for (const side of [-4.15, 4.15]) {
-        const strip = new THREE.BoxGeometry(0.35, 0.3, segLen)
+        const strip = new THREE.BoxGeometry(0.32, 0.26, segLen)
         strip.rotateY(yaw)
         strip.translate(tp.x + tp.tz * side, h + 0.05, tp.z - tp.tx * side)
-        geos.push(colorize(strip, ls.color))
+        stripGeos.push(strip)
       }
       return
     }
@@ -324,10 +349,10 @@ function addTrackPiece(ls: LineScene, geos: THREE.BufferGeometry[], midMetres: n
       geos.push(colorize(pier, new THREE.Color('#c2b8a6')))
     }
     for (const side of [-4.15, 4.15]) {
-      const strip = new THREE.BoxGeometry(0.35, 0.3, segLen)
+      const strip = new THREE.BoxGeometry(0.32, 0.26, segLen)
       strip.rotateY(yaw)
       strip.translate(tp.x + tp.tz * side, h + 0.05, tp.z - tp.tx * side)
-      geos.push(colorize(strip, ls.color))
+      stripGeos.push(strip)
     }
     return
   }
@@ -338,10 +363,10 @@ function addTrackPiece(ls: LineScene, geos: THREE.BufferGeometry[], midMetres: n
   geos.push(colorize(slab, new THREE.Color('#d5ccbb')))
   // Line-colour edge bands so even the at-grade track reads as orange or aqua.
   for (const side of [-4.1, 4.1]) {
-    const band = new THREE.BoxGeometry(0.4, 0.25, segLen)
+    const band = new THREE.BoxGeometry(0.36, 0.22, segLen)
     band.rotateY(yaw)
     band.translate(tp.x + tp.tz * side, h + 0.02, tp.z - tp.tx * side)
-    geos.push(colorize(band, ls.color))
+    stripGeos.push(band)
   }
   for (const side of [-0.75, 0.75]) {
     const rail = new THREE.BoxGeometry(0.14, 0.16, segLen)
@@ -373,7 +398,8 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       meshes: [],
       modelMeshes: [],
       nameBoardMesh: null, nameBoardMat: null, nameBoardStations: [], roofNameMesh: null, roofNameMat: null,
-      headMesh: null, midMesh: null, doorPosMesh: null, doorNegMesh: null, lightMesh: null, glowMesh: null, midGlowMesh: null, bandMesh: null, signMesh: null, signStripeMesh: null, peopleMesh: null, signalMesh: null, signalLightMesh: null, lightsMesh: null, deckLightsMesh: null,
+      headMesh: null, midMesh: null, doorPosMesh: null, doorNegMesh: null, lightMesh: null, glowMesh: null, midGlowMesh: null, bandMesh: null, bandMat: null, glowMat: null, signMesh: null, signStripeMesh: null, peopleMesh: null, signalMesh: null, signalLightMesh: null, lightsMesh: null, deckLightsMesh: null,
+      stripMesh: null, stripMat: null, entranceMesh: null, entrancePoolMesh: null, entranceSpots: [],
       headCapacity: 0, midCapacity: 0, doorCapacity: 0, lightCapacity: 0, glowCapacity: 0, midGlowCapacity: 0, bandCapacity: 0,
       headCount: 0, midCount: 0, doorPosCount: 0, doorNegCount: 0, lightCount: 0, glowCount: 0, midGlowCount: 0, bandCount: 0,
       headRuns: [], midRuns: [], signStations: [], peopleWalk: [],
@@ -404,10 +430,12 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
   }
 
   function buildStatic(ls: LineScene): void {
+    ls.entranceSpots = []
     const geos: THREE.BufferGeometry[] = []
+    const stripGeos: THREE.BufferGeometry[] = []
     const segCount = Math.max(1, Math.ceil(ls.poly.length / DECK_TARGET))
     const segLen = ls.poly.length / segCount
-    for (let i = 0; i < segCount; i++) addTrackPiece(ls, geos, (i + 0.5) * segLen, segLen)
+    for (let i = 0; i < segCount; i++) addTrackPiece(ls, geos, stripGeos, (i + 0.5) * segLen, segLen)
     // Stations: the template is centred on the track, platforms on both sides.
     const stationTemplate = model('station-elevated')
     for (const s of ls.line.stations) {
@@ -431,6 +459,13 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
           // station reads as part of its line from the approach instead of a grey shed.
           const tint = mesh.name.startsWith('eave') || mesh.name.startsWith('fascia') ? ls.color : meshColor(mesh, ls.color)
           geos.push(bakePart(mesh, tint))
+          // Stair-tower doors are where people enter: remember each doorstep so a
+          // warm entrance light can be placed there at night.
+          if (mesh.name.startsWith('towers') && mesh.name.endsWith('door')) {
+            const wp = new THREE.Vector3()
+            mesh.getWorldPosition(wp)
+            ls.entranceSpots.push({ x: wp.x, z: wp.z })
+          }
         })
       } else {
         // Until the Blender station arrives: a plain platform, canopy and towers.
@@ -444,6 +479,44 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     mesh.receiveShadow = true
     ls.modelMeshes.push(mesh)
     world.scene.add(mesh)
+    // The edge strips in their own mesh with their own material: update() dims the colour
+    // as night falls, so the viaduct edge never reads as a neon ribbon.
+    const stripMerged = mergeGeometries(stripGeos, false)
+    if (stripMerged !== null) {
+      ls.stripMat = new THREE.MeshStandardMaterial({ color: new THREE.Color('#d5ccbb'), roughness: 0.5, metalness: 0.2 })
+      ls.stripMesh = new THREE.Mesh(stripMerged, ls.stripMat)
+      ls.stripMesh.name = `deck-strips-${ls.line.id}`
+      ls.modelMeshes.push(ls.stripMesh)
+      world.scene.add(ls.stripMesh)
+    }
+  }
+
+  /** Warm light above each stair-tower door plus a ground pool, shown at night only. */
+  function buildEntranceLights(ls: LineScene): void {
+    if (ls.entranceMesh !== null || ls.entranceSpots.length === 0) return
+    const boxes: THREE.BufferGeometry[] = []
+    const pools: THREE.BufferGeometry[] = []
+    for (const sp of ls.entranceSpots) {
+      const lamp = new THREE.BoxGeometry(0.55, 0.4, 0.4)
+      lamp.translate(sp.x, 3.1, sp.z)
+      boxes.push(lamp)
+      const pool = new THREE.CircleGeometry(5.5, 14)
+      pool.rotateX(-Math.PI / 2)
+      pool.translate(sp.x, 0.05, sp.z)
+      pools.push(pool)
+    }
+    const boxGeo = mergeGeometries(boxes, false)
+    const poolGeo = mergeGeometries(pools, false)
+    if (boxGeo !== null) {
+      ls.entranceMesh = new THREE.Mesh(boxGeo, new THREE.MeshBasicMaterial({ color: '#ffd9a0' }))
+      ls.meshes.push(ls.entranceMesh)
+      world.scene.add(ls.entranceMesh)
+    }
+    if (poolGeo !== null) {
+      ls.entrancePoolMesh = new THREE.Mesh(poolGeo, new THREE.MeshBasicMaterial({ color: '#e8c07a', transparent: true, opacity: 0.16, depthWrite: false }))
+      ls.meshes.push(ls.entrancePoolMesh)
+      world.scene.add(ls.entrancePoolMesh)
+    }
   }
 
   /** A plain platform, canopy and stair towers until the Blender station model arrives. */
@@ -584,6 +657,7 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     ls.bandCapacity = 3 * maxRuns + 6
     const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.15 })
     const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true })
+    ls.glowMat = lightMat
     ls.headMesh = new THREE.InstancedMesh(headGeo, bodyMat, ls.headCapacity)
     ls.midMesh = new THREE.InstancedMesh(midGeo, bodyMat, ls.midCapacity)
     // Named so a test can sweep the instance counts: a parked train would show up
@@ -594,8 +668,8 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     if (glowGeo !== null) ls.glowMesh = new THREE.InstancedMesh(glowGeo, lightMat, ls.glowCapacity)
     if (midGlowGeo !== null) ls.midGlowMesh = new THREE.InstancedMesh(midGlowGeo, lightMat, ls.midGlowCapacity)
     {
-      // Continuous warm band along both window rows of a car (car-local: y is the
-      // length axis, z is height), merged into one geometry per instance.
+      // Continuous warm band along both window rows of a car. Car-local axes match
+      // the glTF models: x lateral, y up, z the length axis (+Z is the cab end).
       const bandParts: THREE.BufferGeometry[] = []
       // Side window panes, proud of the body so the lit windows read from oblique
       // angles. Split into separate panes with gaps: one continuous strip read as
@@ -606,8 +680,8 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       const paneGap = (11.4 - PANES * PANE_LEN) / (PANES - 1)
       for (const s of [-1.48, 1.48]) {
         for (let p = 0; p < PANES; p++) {
-          const pane = new THREE.BoxGeometry(0.16, PANE_LEN, 0.9)
-          pane.translate(s, -11.4 / 2 + PANE_LEN / 2 + p * (PANE_LEN + paneGap), 2.7)
+          const pane = new THREE.BoxGeometry(0.16, 0.9, PANE_LEN)
+          pane.translate(s, 2.7, -11.4 / 2 + PANE_LEN / 2 + p * (PANE_LEN + paneGap))
           bandParts.push(colorize(pane, new THREE.Color('#f2b872')))
         }
       }
@@ -615,15 +689,16 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       // car sides turn away, so the train still reads as a lit body at night.
       // They sit just above the body top so they are not buried inside the shell.
       for (const s of [-1.2, 1.2]) {
-        const edge = new THREE.BoxGeometry(0.24, 11.6, 0.14)
-        edge.translate(s, 0, 3.56)
+        const edge = new THREE.BoxGeometry(0.24, 0.14, 11.6)
+        edge.translate(s, 3.56, 0)
         bandParts.push(colorize(edge, new THREE.Color('#f2b872')))
       }
       // No line-colour skirt here: the body geometry is already tinted with the
       // line colour, and a full-bright skirt read as a flat saturated block
       // from behind at night.
       const bandGeo = mergeGeometries(bandParts, false)
-      if (bandGeo !== null) ls.bandMesh = new THREE.InstancedMesh(bandGeo, new THREE.MeshBasicMaterial({ vertexColors: true }), ls.bandCapacity)
+      ls.bandMat = new THREE.MeshBasicMaterial({ vertexColors: true })
+      if (bandGeo !== null) ls.bandMesh = new THREE.InstancedMesh(bandGeo, ls.bandMat, ls.bandCapacity)
     }
     if (doorPosGeo !== null) ls.doorPosMesh = new THREE.InstancedMesh(doorPosGeo, bodyMat, ls.doorCapacity)
     if (doorNegGeo !== null) ls.doorNegMesh = new THREE.InstancedMesh(doorNegGeo, bodyMat, ls.doorCapacity)
@@ -934,6 +1009,8 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
         door.rotateY(yaw)
         door.translate(bx + tp.tx * end * 9.8, 1.15, bz + tp.tz * end * 9.8)
         parts.push(colorize(door, new THREE.Color('#5c6168')))
+        // Remember the doorstep so a warm entrance light shines here at night.
+        ls.entranceSpots.push({ x: bx + tp.tx * end * 9.8, z: bz + tp.tz * end * 9.8 })
         const canopy = new THREE.BoxGeometry(2.6, 0.3, 7.4)
         canopy.rotateY(yaw)
         canopy.translate(bx + tp.tx * end * 6, top + 3.4, bz + tp.tz * end * 6)
@@ -1185,26 +1262,33 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       next.push(info)
     }
     const cam = world.camera.position
-    const night = daylightAt(nowMs) < 0.5
+    const daylight = daylightAt(nowMs)
+    const night = daylight < 0.5
+    const lit = 1 - daylight
     for (const ls of lines) {
+      // Window panes fade from dark glass by day to warm amber at night: at full
+      // amber in daylight they read as beige slabs stuck to the car sides.
+      if (ls.glowMat !== null) ls.glowMat.color.copy(PANE_DAY).lerp(PANE_NIGHT, lit)
+      if (ls.bandMat !== null) ls.bandMat.color.copy(PANE_DAY).lerp(PANE_NIGHT, lit)
+      // The deck edge strip eases from a tinted line colour by day toward warm
+      // concrete at night, so the viaduct edge never reads as a neon ribbon.
+      if (ls.stripMat !== null) ls.stripMat.color.copy(ls.color).lerp(new THREE.Color('#d5ccbb'), 0.55 + 0.35 * (1 - daylight))
       if (ls.headMesh !== null) { ls.headMesh.count = ls.headCount; ls.headMesh.instanceMatrix.needsUpdate = true }
       if (ls.midMesh !== null) { ls.midMesh.count = ls.midCount; ls.midMesh.instanceMatrix.needsUpdate = true }
       if (ls.doorPosMesh !== null) { ls.doorPosMesh.count = ls.doorPosCount; ls.doorPosMesh.instanceMatrix.needsUpdate = true }
       if (ls.doorNegMesh !== null) { ls.doorNegMesh.count = ls.doorNegCount; ls.doorNegMesh.instanceMatrix.needsUpdate = true }
       if (ls.lightMesh !== null) { ls.lightMesh.count = ls.lightCount; ls.lightMesh.instanceMatrix.needsUpdate = true }
-      // Window glow stays lit in daylight too, so a train never blends into the
-      // city: the lit windows are what makes a car legible from far away.
       if (ls.glowMesh !== null) { ls.glowMesh.count = ls.glowCount; ls.glowMesh.instanceMatrix.needsUpdate = true }
       if (ls.midGlowMesh !== null) { ls.midGlowMesh.count = ls.midGlowCount; ls.midGlowMesh.instanceMatrix.needsUpdate = true }
-      // The window band stays lit in daylight too: lit windows are what makes a train
-      // stand out against the city from the opening view.
       if (ls.bandMesh !== null) { ls.bandMesh.count = ls.bandCount; ls.bandMesh.instanceMatrix.needsUpdate = true }
       if (ls.lightsMesh !== null) ls.lightsMesh.visible = night
       if (ls.deckLightsMesh !== null) ls.deckLightsMesh.visible = night
+      if (ls.entranceMesh !== null) ls.entranceMesh.visible = night
+      if (ls.entrancePoolMesh !== null) ls.entrancePoolMesh.visible = night
       if (ls.nameBoardMat !== null) ls.nameBoardMat.emissiveIntensity = night ? 0.55 : 0.12
       // At night the plate was a glowing slab that outshone the trains and washed
-      // out its own letters; a lower emissive keeps it legible, not neon.
-      if (ls.roofNameMat !== null) ls.roofNameMat.emissiveIntensity = night ? 0.15 : 0.22
+      // out its own letters; a low emissive keeps it legible, not neon.
+      if (ls.roofNameMat !== null) ls.roofNameMat.emissiveIntensity = night ? 0.06 : 0.22
       if (ls.roofNameMesh !== null) {
         // The plate stays on the roof; only its reading direction turns to the camera's side.
         ls.line.stations.forEach((s, i) => {
@@ -1301,6 +1385,7 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       buildPeople(ls)
       buildBenches(ls)
       buildEntrances(ls)
+      buildEntranceLights(ls)
       buildSignals(ls)
       buildStreetLife(ls)
     }
@@ -1330,6 +1415,7 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     stations: () => stations,
     trains: () => currentTrains,
     update,
+    roadside: (near: { x: number; z: number }) => traffic.roadside(near),
     ready,
     dispose() {
       for (const ls of lines) {

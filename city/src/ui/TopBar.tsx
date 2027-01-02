@@ -104,6 +104,22 @@ export function TopBar(p: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exploreOpen, shareOpen])
 
+  // A click anywhere outside the floating controls closes the open popover, the share card
+  // and the open time card: clicking the city itself is the clearest "I am done with this".
+  useEffect(() => {
+    if (!exploreOpen && !shareOpen && !timeOpen) return
+    function onDown(e: PointerEvent): void {
+      const el = e.target as HTMLElement | null
+      if (el !== null && el.closest('.ui-toprow, .ui-rail, .ui-pop, .ui-sharepop, .ui-panel')) return
+      setExploreOpen(false)
+      setShareOpen(false)
+      setTimeOpen(false)
+    }
+    document.addEventListener('pointerdown', onDown)
+    return () => document.removeEventListener('pointerdown', onDown)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exploreOpen, shareOpen, timeOpen])
+
   // A balanced 3-column grid: with plain flex-wrap the share button fell alone onto a
   // second line on a 390 px phone; three per row keeps the row even at any phone width.
   const viewTools = (
@@ -234,7 +250,7 @@ export function TopBar(p: Props) {
       {/* share popover: beside the rail on desktop, under the chips on phones */}
       {shareOpen && (
         <div
-          className="ui-card ui-float"
+          className="ui-card ui-float ui-sharepop"
           style={p.isPhone
             ? { top: 52, left: 8, right: 8, display: 'flex', flexDirection: 'column', gap: 6 }
             : { right: 60, top: '50%', transform: 'translateY(-50%)', width: 300, display: 'flex', flexDirection: 'column', gap: 6 }}

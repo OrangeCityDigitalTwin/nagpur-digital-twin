@@ -84,6 +84,14 @@ for by in (-4.3, 4.3):
 roof_parts.append(L.box('roof-ac1', (2.15, 2.8, 0.26), (0, -1.2, 3.6), ROOF, bevel_width=0.08))
 roof_parts.append(L.box('roof-ac2', (1.7, 1.7, 0.24), (0, 2.4, 3.58), ROOF, bevel_width=0.08))
 dark_parts.append(L.box('roof-antenna', (0.16, 2.6, 0.14), (0, -4.6, 3.56), DARK))
+# Single-arm pantograph reaching the viaduct overhead line: the contact wire runs
+# 4.9 m above the deck and the rails sit 0.16 m above it, so the contact bar tops
+# out at 4.75 m in car space, just under the wire. Kept low-profile so it clears
+# the station canopies on the platforms.
+dark_parts.append(L.box('panto-base', (1.6, 1.4, 0.12), (0, 2.6, 3.62), DARK))
+dark_parts.append(L.box('panto-arm-lower', (0.1, 0.95, 0.1), (0, 2.9, 3.9), DARK, rot=(math.radians(32), 0, 0)))
+dark_parts.append(L.box('panto-arm-upper', (0.1, 0.88, 0.1), (0, 3.675, 4.375), DARK, rot=(math.radians(31), 0, 0)))
+dark_parts.append(L.box('panto-contact', (1.7, 0.12, 0.1), (0, 4.1, 4.62), DARK))
 # Gangway bellows at the rear.
 dark_parts.append(L.box('gangway', (2.45, 0.6, 2.5), (0, -6.75, 2.2), DARK, bevel_width=0.18))
 

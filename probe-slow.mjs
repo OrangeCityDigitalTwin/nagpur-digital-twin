@@ -1,0 +1,15 @@
+import { chromium } from 'playwright'
+const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
+const page = await browser.newPage()
+const errors = []
+page.on('pageerror', (e) => errors.push(e.message))
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+await page.goto('http://localhost:4173/?q=low', { waitUntil: 'load' })
+await page.waitForTimeout(3000)
+const t0 = Date.now()
+await page.evaluate(() => window.__city.mode('walk'))
+await page.waitForTimeout(4000)
+console.log('errors:', errors.length ? errors.join(' | ') : 'none')
+const stats = await page.evaluate(() => window.__city.stats())
+console.log('stats:', JSON.stringify(stats))
+await browser.close()

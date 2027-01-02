@@ -124,6 +124,12 @@ void main() {
   col += uSunColor * (disc * 2.6 + halo) * (1.0 - uNight * 0.9);
   float md = dot(dir, -uSunDir);
   col += vec3(0.85, 0.9, 1.0) * smoothstep(0.99993, 0.999975, md) * uNight * 1.8;
+  // Moon halo: a soft spread around the disc, so the moon reads as a body in the sky
+  // instead of a single bright pixel.
+  col += vec3(0.72, 0.78, 0.92) * (pow(max(md, 0.0), 90.0) * 0.16 + pow(max(md, 0.0), 8.0) * 0.035) * uNight;
+  // City glow on the night horizon: the lit mass below the skyline seen against the dark
+  // sky, a warm band hugging the horizon that fades upward.
+  col += uHorizon * exp(-max(h, 0.0) * 9.0) * uNight * 0.55;
   vec3 sp = dir * 260.0;
   vec3 id = floor(sp);
   vec3 fr = fract(sp) - 0.5;
@@ -132,17 +138,24 @@ void main() {
   float tw = 0.75 + 0.25 * sin(uTime * 2.0 + rnd * 40.0);
   col += vec3(0.9, 0.95, 1.0) * star * tw * uNight * (1.0 - uHaze * 0.6);
   // Drifting clouds: cheap layered sines, bright on the sun side, mostly gone at night.
+  // The cover threshold sits lower than before so a few distinct clouds read in the day
+  // sky instead of an invisible veil, and a finer octave gives them inner shape.
   if (h > 0.01) {
-    vec3 cp = dir * 3.4 + vec3(uTime * 0.010, uTime * 0.003, uTime * 0.007);
-    float n = sin(cp.x * 1.7 + sin(cp.z * 2.3) * 0.8) * 0.5
-            + sin(cp.y * 2.1 + cp.x * 1.3 + 1.7) * 0.25
-            + sin(cp.z * 3.7 + cp.y * 2.9) * 0.125;
-    float cover = smoothstep(0.28, 0.62, n);
-    float veil = smoothstep(0.01, 0.3, h);
-    float cloud = cover * veil * (1.0 - uNight * 0.78);
+    vec3 cp = dir * 5.5 + vec3(uTime * 0.012, uTime * 0.003, uTime * 0.008);
+    float n = sin(cp.x * 1.3 + sin(cp.z * 1.7) * 0.9) * 0.55
+            + sin(cp.y * 1.9 + cp.x * 1.1 + 1.7) * 0.3
+            + sin(cp.z * 3.1 + cp.y * 2.4) * 0.15;
+    float cover = smoothstep(-0.05, 0.42, n);
+    float veil = smoothstep(0.02, 0.28, h);
+    // Clouds vanish completely at night: even a faint grey veil roughly doubles the
+    // night sky's luminance and the uncovered gaps read as dark holes.
+    float cloud = cover * veil * (1.0 - uNight);
     float sunLit = max(dot(dir, uSunDir), 0.0);
-    vec3 cloudCol = mix(uHazeColor * 1.04, vec3(1.0), 0.5) * (0.86 + 0.3 * sunLit);
-    col = mix(col, cloudCol, cloud * 0.8);
+    // Clearly brighter than the hazy sky around it, with a grey-blue underside, so clouds
+    // read as shapes in the day sky instead of dissolving into the gradient.
+    vec3 cloudCol = mix(vec3(0.72, 0.74, 0.80), vec3(1.02, 1.0, 0.96), 0.45 + 0.55 * sunLit);
+    cloudCol *= mix(0.80, 1.0, smoothstep(0.05, 0.4, h));
+    col = mix(col, cloudCol, cloud * 0.85);
   }
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>

@@ -36,6 +36,12 @@ export class Lamps {
   headMat: THREE.MeshLambertMaterial
   private count = 0
   private spots: LampSpot[] = []
+  /** Extra instances beyond the major-road lamps, for the street lamps each tile brings. */
+  private capacity = 0
+  private active = 0
+  private tileSpots = new Map<string, LampSpot[]>()
+  private glowPos: Float32Array
+  private poolPos: Float32Array
 
   constructor(lines: { cls: number; width: number; pts: [number, number][] }[], maxLamps = 2600) {
     const spots: LampSpot[] = []
@@ -67,66 +73,95 @@ export class Lamps {
     }
     this.count = spots.length
     this.spots = spots
+    // Room for the tile street lamps on top of the major-road lamps: no new draw calls,
+    // the instances just fill spare capacity of the same two instanced meshes.
+    this.capacity = this.count + maxLamps
     const poleGeo = new THREE.CylinderGeometry(0.09, 0.13, 7, 6)
     poleGeo.translate(0, 3.5, 0)
     const headGeo = new THREE.BoxGeometry(1.1, 0.25, 0.45)
     headGeo.translate(0, 7, 0)
     const poleMat = new THREE.MeshLambertMaterial({ color: '#5a5e63' })
     this.headMat = new THREE.MeshLambertMaterial({ color: '#c9c2ae', emissive: new THREE.Color('#000000') })
-    this.poles = new THREE.InstancedMesh(poleGeo, poleMat, this.count)
-    this.heads = new THREE.InstancedMesh(headGeo, this.headMat, this.count)
+    this.poles = new THREE.InstancedMesh(poleGeo, poleMat, this.capacity)
+    this.heads = new THREE.InstancedMesh(headGeo, this.headMat, this.capacity)
     this.poles.castShadow = false
+    this.glowPos = new Float32Array(this.capacity * 3)
+    this.poolPos = new Float32Array(this.capacity * 3)
+
+    // Warm glow dots, visible only at night.
+    const glowGeo = new THREE.BufferGeometry()
+    glowGeo.setAttribute('position', new THREE.BufferAttribute(this.glowPos, 3))
+    this.glowTex = glowTexture()
+    this.glowMat = new THREE.PointsMaterial({ color: '#ffcf8a', size: 7, map: this.glowTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true })
+    this.glow = new THREE.Points(glowGeo, this.glowMat)
+    this.group.add(this.poles, this.heads, this.glow)
+
+    // Warm light pools on the ground under each lamp, so the street grid reads at night.
+    const poolGeo = new THREE.BufferGeometry()
+    poolGeo.setAttribute('position', new THREE.BufferAttribute(this.poolPos, 3))
+    this.poolMat = new THREE.PointsMaterial({ color: '#ffb469', size: 16, map: this.glowTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true })
+    this.pool = new THREE.Points(poolGeo, this.poolMat)
+    this.group.add(this.pool)
+
+    this.rebuild()
+  }
+
+  /** Rewrites all lamp instances (major roads plus every tile's street lamps). */
+  private rebuild(): void {
     const m = new THREE.Matrix4()
     const e = new THREE.Euler()
     const q = new THREE.Quaternion()
     const s = new THREE.Vector3(1, 1, 1)
     const pos = new THREE.Vector3()
-    spots.forEach((sp, i) => {
+    let n = 0
+    const put = (sp: LampSpot): void => {
+      if (n >= this.capacity) return
       e.set(0, sp.ang, 0)
       q.setFromEuler(e)
       pos.set(sp.x, 0, sp.z)
       m.compose(pos, q, s)
-      this.poles.setMatrixAt(i, m)
-      this.heads.setMatrixAt(i, m)
-    })
+      this.poles.setMatrixAt(n, m)
+      this.heads.setMatrixAt(n, m)
+      this.glowPos[n * 3] = sp.x; this.glowPos[n * 3 + 1] = 7; this.glowPos[n * 3 + 2] = sp.z
+      this.poolPos[n * 3] = sp.x; this.poolPos[n * 3 + 1] = 0.35; this.poolPos[n * 3 + 2] = sp.z
+      n++
+    }
+    for (const sp of this.spots) put(sp)
+    for (const list of this.tileSpots.values()) for (const sp of list) put(sp)
+    this.active = n
+    this.poles.count = n
+    this.heads.count = n
     this.poles.instanceMatrix.needsUpdate = true
     this.heads.instanceMatrix.needsUpdate = true
-    this.group.add(this.poles, this.heads)
+    this.glow.geometry.setDrawRange(0, n)
+    this.pool.geometry.setDrawRange(0, n)
+    ;(this.glow.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true
+    ;(this.pool.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true
+  }
 
-    // Warm glow dots, visible only at night.
-    const glowPos = new Float32Array(this.count * 3)
-    spots.forEach((sp, i) => { glowPos[i * 3] = sp.x; glowPos[i * 3 + 1] = 7; glowPos[i * 3 + 2] = sp.z })
-    const glowGeo = new THREE.BufferGeometry()
-    glowGeo.setAttribute('position', new THREE.BufferAttribute(glowPos, 3))
-    this.glowTex = glowTexture()
-    this.glowMat = new THREE.PointsMaterial({ color: '#ffcf8a', size: 7, map: this.glowTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true })
-    this.glow = new THREE.Points(glowGeo, this.glowMat)
-    this.group.add(this.glow)
+  /** Street lamp spots a tile brings with it; called when a tile arrives or upgrades. */
+  addSpots(key: string, spots: LampSpot[]): void {
+    this.tileSpots.set(key, spots)
+    this.rebuild()
+  }
 
-    // Warm light pools on the ground under each lamp, so the street grid reads at night.
-    const poolPos = new Float32Array(this.count * 3)
-    spots.forEach((sp, i) => { poolPos[i * 3] = sp.x; poolPos[i * 3 + 1] = 0.35; poolPos[i * 3 + 2] = sp.z })
-    const poolGeo = new THREE.BufferGeometry()
-    poolGeo.setAttribute('position', new THREE.BufferAttribute(poolPos, 3))
-    this.poolMat = new THREE.PointsMaterial({ color: '#ffb469', size: 16, map: this.glowTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true })
-    this.pool = new THREE.Points(poolGeo, this.poolMat)
-    this.group.add(this.pool)
+  /** Drops a tile's street lamps when the tile is replaced or evicted. */
+  removeSpots(key: string): void {
+    if (!this.tileSpots.has(key)) return
+    this.tileSpots.delete(key)
+    this.rebuild()
   }
 
   /** Small debug handle used by the screenshot diagnostics. */
   info(): { count: number; visible: boolean; opacity: number } {
-    return { count: this.count, visible: this.group.visible, opacity: this.glowMat.opacity }
-  }
-
-  /** World position of one lamp, used by the screenshot diagnostics. */
-  spotAt(i: number): { x: number; z: number } | null {
-    const sp = this.spots[i]
-    return sp ? { x: sp.x, z: sp.z } : null
+    return { count: this.active, visible: this.group.visible, opacity: this.glowMat.opacity }
   }
 
   /** All lamp positions, used by the screenshot diagnostics. */
   spotsList(): { x: number; z: number }[] {
-    return this.spots.map((sp) => ({ x: sp.x, z: sp.z }))
+    const out = this.spots.map((sp) => ({ x: sp.x, z: sp.z }))
+    for (const list of this.tileSpots.values()) for (const sp of list) out.push({ x: sp.x, z: sp.z })
+    return out
   }
 
   setNight(night: number): void {

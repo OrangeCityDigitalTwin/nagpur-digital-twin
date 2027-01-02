@@ -1,6 +1,7 @@
 /** Info card for the picked thing: building, station, train, landmark or road. */
+import { useEffect, useRef } from 'react'
 import { X } from 'lucide-react'
-import type { Picked } from '../contract'
+import type { Picked, Spot } from '../contract'
 
 const KIND_LABEL: Record<Picked['kind'], string> = {
   building: 'Building',
@@ -15,11 +16,18 @@ interface Props {
   onClose(): void
   onFly(at: { x: number; z: number }): void
   onFares?(): void
+  /** Opens the trip planner with this place as the From point; omitted for trains. */
+  onPlanFrom?(at: Spot): void
 }
 
-export function InfoCard({ picked, onClose, onFly, onFares }: Props) {
+export function InfoCard({ picked, onClose, onFly, onFares, onPlanFrom }: Props) {
+  const ref = useRef<HTMLDivElement>(null)
+  // focus the card the moment it opens: without this the dialog appears silently and a
+  // screen reader or keyboard user never hears what they just tapped. The card stays mounted
+  // when a new thing is tapped, so re-focus on every new pick too.
+  useEffect(() => { ref.current?.focus() }, [picked])
   return (
-    <div className="ui-card ui-info-card" role="dialog" aria-label={`About: ${picked.title}`}>
+    <div ref={ref} tabIndex={-1} className="ui-card ui-info-card" role="dialog" aria-label={`About: ${picked.title}`}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
         {/* kinds arrive as lowercase slugs ("civic"); show them as words */}
         <strong style={{ fontSize: 15.5 }}>{picked.title.charAt(0).toUpperCase() + picked.title.slice(1)}</strong>
@@ -35,10 +43,17 @@ export function InfoCard({ picked, onClose, onFly, onFares }: Props) {
           ))}
         </ul>
       )}
-      <button type="button" className="ui-btn" style={{ marginTop: 8, padding: '4px 10px', fontSize: 13 }} onClick={() => onFly(picked.at)}>
-        Fly there
-      </button>
-      {onFares && <button type="button" className="ui-primary" style={{ marginLeft: 8, fontSize: 13 }} onClick={onFares}>Fares from here</button>}
+      <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+        <button type="button" className="ui-btn" style={{ padding: '4px 10px', fontSize: 13 }} onClick={() => onFly(picked.at)}>
+          Fly there
+        </button>
+        {onPlanFrom && (
+          <button type="button" className="ui-btn" style={{ padding: '4px 10px', fontSize: 13 }} onClick={() => onPlanFrom(picked.at)}>
+            Plan a trip from here
+          </button>
+        )}
+        {onFares && <button type="button" className="ui-primary" style={{ fontSize: 13 }} onClick={onFares}>Fares from here</button>}
+      </div>
     </div>
   )
 }

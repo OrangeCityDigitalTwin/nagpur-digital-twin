@@ -34,8 +34,10 @@ export function createTransit(world: World): Transit {
     scene = createTransitScene(world, metro, timetable)
     stations.push(...scene.stations())
     world.onFrame((_dt, simNow) => { scene?.update(simNow) })
-    // The simple geometry is up at once; the Blender models and city props arrive in the background.
-    await Promise.all([scene.ready, loadProps(world, stations)])
+    // The simple geometry is up at once; the Blender models and city props arrive in the
+    // background. Props wait for the scene so the sidewalk placement can use the road file.
+    await scene.ready
+    await loadProps(world, stations, scene.roadside)
   })()
 
   return {

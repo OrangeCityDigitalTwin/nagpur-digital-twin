@@ -12,7 +12,7 @@ import { SkyDome, paletteFor, solar, sunVector } from './sky'
 import { TileManager } from './tiles'
 import type { TileEntry } from './tiles'
 import { disposeTreeKit } from './trees'
-import { WeatherFx } from './weather'
+import { applyOvercast, WeatherFx } from './weather'
 import { mergeDuplicateNames, parseLabels, placeLabels } from './labels'
 import type { LabelRow, LabelsFile } from './labels'
 
@@ -55,7 +55,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   renderer.toneMappingExposure = 1.12
 
   const scene = new THREE.Scene()
-  scene.fog = new THREE.Fog('#e7eef3', 900, 7000)
+  scene.fog = new THREE.Fog('#e7eef3', 1200, 7600)
   const camera = new THREE.PerspectiveCamera(55, 1, 0.5, 20000)
 
   // Lights
@@ -526,10 +526,16 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       }
       if (tileCount >= 1) markReady()
     }
+    // Each tile brings street lamps for its residential streets; a replacement swaps them.
+    if (lamps) {
+      if (isReplace) lamps.removeSpots(entry.key)
+      lamps.addSpots(entry.key, entry.lampSpots)
+    }
     applyTileLayer(entry)
     hideLandmarkBoxes(entry)
     emitProgress()
   }
+  tiles.onTileRemove = (entry) => lamps?.removeSpots(entry.key)
   tiles.onMissing = (note) => noteMissing(note)
   window.setTimeout(markReady, 9000)
 
@@ -572,9 +578,14 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     if (paletteTimer >= 0.25) {
       paletteTimer = 0
       palette = paletteFor(simNow, lat, lon)
+      // Rain also changes the sky and lights, not only the particles: an overcast grey
+      // blend keeps the scene from reading as a clear day with dust in the air.
+      applyOvercast(palette, weather.overcast)
       const { alt, az } = solar(simNow, lat, lon)
       sunVector(alt, az, sunDir)
-      sky.update(palette, sunDir, weather.haze, simNow / 1000)
+      // Wrapped to a day so the shader keeps float32 precision: at ~1.77e9 the ulp is
+      // ~128, which would freeze the cloud pattern and star twinkle to a constant.
+      sky.update(palette, sunDir, weather.haze, (simNow / 1000) % 86400)
       hemi.color.copy(palette.hemiSky)
       hemi.groundColor.copy(palette.hemiGround)
       hemi.intensity = palette.hemiIntensity
@@ -585,11 +596,11 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       renderer.toneMappingExposure = 1.12 + palette.golden * 0.2
       const fog = scene.fog as THREE.Fog
       fog.color.copy(palette.fog)
-      fog.far = weather.haze > 0 ? 2200 : 7000
+      fog.far = weather.haze > 0 ? 2200 : 7600
       tiles.setNight(palette.night)
       base?.setNight(palette.night)
       lamps?.setNight(palette.night)
-      base?.waterMat.setSky(palette.sky, palette.night, simNow / 1000)
+      base?.waterMat.setSky(palette.sky, palette.night, (simNow / 1000) % 3600)
     }
     rig.update(dt)
     tiles.grow(dt, reduceMotion.matches)
