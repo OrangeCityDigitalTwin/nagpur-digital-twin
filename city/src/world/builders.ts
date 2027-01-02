@@ -248,9 +248,10 @@ function addSlab(buf: GeoBuf, x: number, z: number, y: number, w: number, d: num
   buf.addQuad(v0, v1, v2, v3, [0, ct, st], triId)
 }
 
-/** Street-level storefront on one edge: dark glass, a door, coloured shutters, a sign
- *  band and an awning held up by two posts — only on the building's front edges,
- *  never a coloured band wrapping the whole block. */
+/** Street-level storefront on one edge: a row of individual shop units — recessed dark
+ *  glass, a door, coloured shutters, a small unit sign and a striped awning on about
+ *  half the units — separated by pilasters, so the base of the building reads as
+ *  real shops instead of one painted colour band. */
 function addStorefront(buf: GeoBuf, p: V2, q: V2, nx: number, nz: number, len: number, shopColor: V3, seed: number, triId: number): void {
   const ux = (q[0] - p[0]) / len, uz = (q[1] - p[1]) / len
   const at = (t: number, y: number, off: number): V3 => [p[0] + ux * t + nx * off, y, p[1] + uz * t + nz * off]
@@ -262,35 +263,57 @@ function addStorefront(buf: GeoBuf, p: V2, q: V2, nx: number, nz: number, len: n
       buf.addVertex(at(t0, y1, off), [nx, 0, nz], color, [0, 0], seed, 0),
       [nx, 0, nz], tri)
   }
-  const sw = Math.min(len * 0.75, 14)
-  const t0 = Math.max(0.6, (len - sw) / 2)
-  // Dark glass with a slight blue-green sheen.
-  quad(t0, t0 + sw, 0.25, 3.0, 0.12, hexToRgb('#2b4249'), triId)
-  // Vertical mullions break the glass into shop windows so it reads at a distance.
-  for (let t = t0 + 1.5; t < t0 + sw - 0.3; t += 1.6) quad(t - 0.07, t + 0.07, 0.3, 2.95, 0.15, hexToRgb('#16262c'), triId + 20)
-  // Door at one end of the glass.
-  quad(t0 + 0.7, t0 + 2.3, 0.05, 2.5, 0.16, hexToRgb('#1d2b31'), triId + 1)
-  // Coloured shutters flank the glass when there is room on the edge.
+  const nUnits = Math.max(1, Math.min(10, Math.floor(len / 3.8)))
+  const uw = len / nUnits
+  const signWhite = hexToRgb('#f2ead8')
+  const pilasterColor = hexToRgb('#ddd3bc')
+  const awningColors: V3[] = [hexToRgb('#c2410c'), hexToRgb('#0e7490'), hexToRgb('#3f6212'), hexToRgb('#a16207'), hexToRgb('#9f1239')]
   const shutterA = hexToRgb('#b0603a'), shutterB = hexToRgb('#3f7a72')
-  if (t0 >= 1.8 && t0 + sw + 1.7 <= len) {
-    quad(t0 - 1.7, t0 - 0.2, 0.2, 3.3, 0.1, seed > 0.5 ? shutterA : shutterB, triId + 2)
-    quad(t0 + sw + 0.2, t0 + sw + 1.7, 0.2, 3.3, 0.1, seed > 0.5 ? shutterB : shutterA, triId + 3)
-  }
-  // Sign band above the storefront, in the shop colour.
-  quad(t0 - 0.4, t0 + sw + 0.4, 3.3, 4.3, 0.14, shopColor, triId + 4)
-  // Awning attached to the wall and tilted down over the pavement, held by two posts.
-  const aw = Math.min(sw * 0.7, 6.5)
-  const awT = t0 + (sw - aw) / 2
-  buf.addQuad(
-    buf.addVertex(at(awT, 3.05, 0.08), [nx * 0.4, 0.92, nz * 0.4], shopColor, [0, 0], seed, 0),
-    buf.addVertex(at(awT + aw, 3.05, 0.08), [nx * 0.4, 0.92, nz * 0.4], shopColor, [0, 0], seed, 0),
-    buf.addVertex(at(awT + aw, 2.5, 1.15), [nx * 0.4, 0.92, nz * 0.4], shade(shopColor, 1.12), [0, 0], seed, 0),
-    buf.addVertex(at(awT, 2.5, 1.15), [nx * 0.4, 0.92, nz * 0.4], shade(shopColor, 1.12), [0, 0], seed, 0),
-    [nx * 0.4, 0.92, nz * 0.4], triId + 5)
-  const postColor = shade(shopColor, 0.75)
-  for (const t of [awT + 0.2, awT + aw - 0.2]) {
-    const pp = at(t, 0, 1.05)
-    addBox(buf, pp[0], pp[2], 0.05, 0.09, 0.09, 2.55, postColor, triId + 6)
+  for (let i = 0; i < nUnits; i++) {
+    const t0 = i * uw, t1 = (i + 1) * uw
+    const hu = hash1(seed * 17.3 + i * 5.71)
+    const hv = hash1(seed * 3.9 + i * 11.3)
+    // Pilaster between units: a pale pillar that separates each shop.
+    if (i > 0) {
+      const pp = at(t0, 0, 0.06)
+      addBox(buf, pp[0], pp[2], 0, 0.35, 0.35, 3.9, pilasterColor, triId + 30 + i)
+    }
+    // Recessed dark glass with one vertical mullion.
+    quad(t0 + 0.55, t1 - 0.55, 0.3, 2.9, 0.12, hexToRgb('#2b4249'), triId + i * 2)
+    const mid = (t0 + t1) / 2
+    quad(mid - 0.06, mid + 0.06, 0.35, 2.85, 0.16, hexToRgb('#16262c'), triId + i * 2 + 1)
+    // Door at one end of the glass.
+    quad(t0 + 0.75, t0 + 1.95, 0.05, 2.45, 0.18, hexToRgb('#1d2b31'), triId + i * 2 + 1)
+    // Coloured shutters flank the glass on some units.
+    if (hu < 0.45 && t0 + 0.55 > 1.6) {
+      quad(t0 + 0.15, t0 + 0.5, 0.3, 3.0, 0.1, hv > 0.5 ? shutterA : shutterB, triId + i * 2 + 1)
+    }
+    // Small unit sign above the glass: shop colour on some units, white on others,
+    // so the row reads as separate signs, not one painted band.
+    quad(t0 + 0.3, t1 - 0.3, 3.05, 3.7, 0.15, hv > 0.5 ? signWhite : shopColor, triId + i * 2 + 1)
+    // Striped awning over about half the units, held by two slim posts.
+    if (hu < 0.5) {
+      const awCol = awningColors[Math.floor(hv * awningColors.length) % awningColors.length]
+      const awT0 = t0 + 0.5, awT1 = t1 - 0.5
+      const awMid = (awT0 + awT1) / 2
+      buf.addQuad(
+        buf.addVertex(at(awT0, 2.75, 0.1), [nx * 0.4, 0.92, nz * 0.4], awCol, [0, 0], seed, 0),
+        buf.addVertex(at(awMid, 2.75, 0.1), [nx * 0.4, 0.92, nz * 0.4], awCol, [0, 0], seed, 0),
+        buf.addVertex(at(awMid, 2.35, 1.0), [nx * 0.4, 0.92, nz * 0.4], shade(awCol, 1.15), [0, 0], seed, 0),
+        buf.addVertex(at(awT0, 2.35, 1.0), [nx * 0.4, 0.92, nz * 0.4], shade(awCol, 1.15), [0, 0], seed, 0),
+        [nx * 0.4, 0.92, nz * 0.4], triId + i * 2 + 1)
+      buf.addQuad(
+        buf.addVertex(at(awMid, 2.75, 0.1), [nx * 0.4, 0.92, nz * 0.4], shade(awCol, 1.15), [0, 0], seed, 0),
+        buf.addVertex(at(awT1, 2.75, 0.1), [nx * 0.4, 0.92, nz * 0.4], shade(awCol, 1.15), [0, 0], seed, 0),
+        buf.addVertex(at(awT1, 2.35, 1.0), [nx * 0.4, 0.92, nz * 0.4], awCol, [0, 0], seed, 0),
+        buf.addVertex(at(awMid, 2.35, 1.0), [nx * 0.4, 0.92, nz * 0.4], awCol, [0, 0], seed, 0),
+        [nx * 0.4, 0.92, nz * 0.4], triId + i * 2 + 1)
+      const postColor = shade(awCol, 0.7)
+      for (const t of [awT0 + 0.15, awT1 - 0.15]) {
+        const pp = at(t, 0, 0.95)
+        addBox(buf, pp[0], pp[2], 0.05, 0.07, 0.07, 2.3, postColor, triId + i * 2 + 1)
+      }
+    }
   }
 }
 
@@ -421,7 +444,7 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boole
   const residential = b.kind === 0 || b.kind === 1
   const big = areaAbs > 320
   // Stair head over the roof door, on every building.
-  addBox(buf, cx + (pts[0][0] - cx) * 0.5, cz + (pts[0][1] - cz) * 0.5, h, 2.2, 1.8, 2.4, shade(wallColor, 0.86), roofTri)
+  addBox(buf, cx + (pts[0][0] - cx) * 0.5, cz + (pts[0][1] - cz) * 0.5, h, 3.0, 2.4, 3.0, shade(wallColor, 0.86), roofTri)
   // Water tank: homes and workshops keep a tank on the roof.
   if ((residential || b.kind === 4) && b.seed > 0.3) addCylinder(buf, cx - (cx - pts[0][0]) * 0.4, cz - (cz - pts[0][1]) * 0.4, h, 0.65, 1.1, hexToRgb('#23262b'), roofTri + 12)
   // Solar panels: workshops and large flat roofs.
@@ -449,60 +472,137 @@ function addBuilding(buf: GeoBuf, b: BuildingInput, triBase: number, near: boole
   if (areaAbs > 260) {
     const ac = hexToRgb('#b9bdb6')
     // Prop count scales with the slab so 100 m roofs never read as one bare plate.
-    const nAc = Math.min(9, 3 + Math.floor(areaAbs / 450))
-    for (let k = 0; k < nAc; k++) {
-      const t = 0.2 + ((k * 0.37) % 1) * 0.6
-      addBox(buf, cx + (pts[0][0] - cx) * t, cz + (pts[0][1] - cz) * t, h, 1.6, 1.2, 0.85 + (k % 3) * 0.2, shade(ac, 0.9 + (k % 3) * 0.05), roofTri + 60 + k)
+    const nAc = Math.min(12, 4 + Math.floor(areaAbs / 300))
+    // Spread across the whole slab, not one line toward a corner: a deterministic
+    // jittered grid keeps units inside the parapet for any outline shape.
+    let bMinX = Infinity, bMaxX = -Infinity, bMinZ = Infinity, bMaxZ = -Infinity
+    for (const p of pts) {
+      if (p[0] < bMinX) bMinX = p[0]
+      if (p[0] > bMaxX) bMaxX = p[0]
+      if (p[1] < bMinZ) bMinZ = p[1]
+      if (p[1] > bMaxZ) bMaxZ = p[1]
     }
-    addCylinder(buf, cx + (cx - pts[1][0]) * 0.35, cz + (cz - pts[1][1]) * 0.35, h, 0.75, 1.3, hexToRgb('#23262b'), roofTri + 64)
-    addSlab(buf, cx + (pts[2][0] - cx) * 0.3, cz + (pts[2][1] - cz) * 0.3, h + 0.45, 5.0, 2.4, 0.4, hexToRgb('#2c4a66'), roofTri + 66, 'z')
+    const bSpanX = bMaxX - bMinX, bSpanZ = bMaxZ - bMinZ
+    const perRow = Math.max(1, Math.ceil(Math.sqrt(nAc * Math.max(1, bSpanX / Math.max(1, bSpanZ)))) )
+    for (let k = 0; k < nAc; k++) {
+      const col = k % perRow, row = Math.floor(k / perRow)
+      const u = (col + 0.5 + (hash1(k * 7.7 + b.seed * 3.1) - 0.5) * 0.5) / perRow
+      const rowsN = Math.ceil(nAc / perRow)
+      const v = (row + 0.5 + (hash1(k * 3.3 + b.seed * 9.7) - 0.5) * 0.5) / rowsN
+      addBox(buf, bMinX + bSpanX * (0.15 + u * 0.7), bMinZ + bSpanZ * (0.15 + v * 0.7), h, 1.6, 1.2, 0.85 + (k % 3) * 0.2, shade(ac, 0.9 + (k % 3) * 0.05), roofTri + 60 + k)
+    }
+    addCylinder(buf, bMinX + bSpanX * 0.7, bMinZ + bSpanZ * 0.7, h, 0.75, 1.3, hexToRgb('#23262b'), roofTri + 64)
+    addSlab(buf, bMinX + bSpanX * 0.4, bMinZ + bSpanZ * 0.35, h + 0.45, 5.0, 2.4, 0.4, hexToRgb('#2c4a66'), roofTri + 66, 'z')
     // Mega slabs also get a roof garden and a second solar array.
     if (areaAbs > 1500 && n > 3) {
       addSlab(buf, cx + (cx - pts[3][0]) * 0.25, cz + (cz - pts[3][1]) * 0.25, h + 0.3, 8.0, 5.0, 0.35, hexToRgb('#6f8f5a'), roofTri + 68, 'x')
       addSlab(buf, cx + (pts[3][0] - cx) * 0.25, cz + (pts[3][1] - cz) * 0.25, h + 0.45, 4.0, 2.2, 0.4, hexToRgb('#2c4a66'), roofTri + 69, 'z')
     }
   }
-  // Mega slabs (malls, big civic halls) get a parking row with stall lines and a few
-  // parked cars, a solar field and skylight strips, so 100 m of roof never reads
-  // as one bare plate.
+  // Mega slabs (malls, big civic halls) get a full working roof: parking rows with stall
+  // lines and parked cars, an HVAC grid spread across the whole slab, a roof garden with
+  // planters, walkway strips and a solar field — so 100 m of roof never reads as one
+  // bare plate from the air.
   if (areaAbs > 900 && n >= 3) {
+    // Roof bounding box, so props can be spread over the whole slab instead of one corner.
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
+    for (const p of pts) {
+      if (p[0] < minX) minX = p[0]
+      if (p[0] > maxX) maxX = p[0]
+      if (p[1] < minZ) minZ = p[1]
+      if (p[1] > maxZ) maxZ = p[1]
+    }
+    const spanX = maxX - minX, spanZ = maxZ - minZ
     const toward = (k: number, t: number): V2 => [cx + (pts[k % n][0] - cx) * t, cz + (pts[k % n][1] - cz) * t]
-    // Parking row along one side: paved pad, stall lines and three parked cars.
+    // Parking row along one side: paved pad, stall lines and parked cars, sized to the slab.
     const e0x = (pts[0][0] + pts[1][0]) / 2, e0z = (pts[0][1] + pts[1][1]) / 2
     const dx = pts[1][0] - pts[0][0], dz = pts[1][1] - pts[0][1]
     const dl = Math.hypot(dx, dz) || 1
     const ux = dx / dl, uz = dz / dl
-    const pkx = e0x - sign * uz * 5.5, pkz = e0z + sign * ux * 5.5
-    const rowLen = Math.min(dl * 0.7, 22)
+    const pkx = e0x - sign * uz * 6.5, pkz = e0z + sign * ux * 6.5
+    const rowLen = Math.min(dl * 0.8, 42)
     const alongX = Math.abs(ux) >= Math.abs(uz)
-    addBox(buf, pkx, pkz, h, alongX ? rowLen : 6.5, alongX ? 6.5 : rowLen, 0.08, hexToRgb('#a39d92'), roofTri + 70)
-    for (let k = 0; k <= 6; k++) {
-      const t = (k / 6 - 0.5) * rowLen * 0.82
-      addBox(buf, pkx + ux * t, pkz + uz * t, h + 0.08, alongX ? 0.12 : 5.2, alongX ? 5.2 : 0.12, 0.03, hexToRgb('#e8e4d8'), roofTri + 72 + k)
+    const padW = alongX ? 6.5 : rowLen, padD = alongX ? rowLen : 6.5
+    addBox(buf, pkx, pkz, h, padW, padD, 0.08, hexToRgb('#a39d92'), roofTri + 70)
+    const stall = 5.2
+    const nStall = Math.max(3, Math.floor(rowLen / stall))
+    for (let k = 0; k <= nStall; k++) {
+      const t = (k / nStall - 0.5) * rowLen * 0.92
+      addBox(buf, pkx + ux * t, pkz + uz * t, h + 0.08, alongX ? 0.12 : stall * 0.86, alongX ? stall * 0.86 : 0.12, 0.03, hexToRgb('#e8e4d8'), roofTri + 72 + k)
     }
-    const cars = ['#7d8890', '#a85f4e', '#5f7d8a', '#b8b0a2', '#6e7a86', '#8f6a52']
-    for (let k = 0; k < 6; k++) {
-      const t = (k - 2.5) * rowLen * 0.15
-      addBox(buf, pkx + ux * t - sign * uz * 1.6, pkz + uz * t + sign * ux * 1.6, h + 0.08, alongX ? 1.8 : 4.2, alongX ? 4.2 : 1.8, 1.2, hexToRgb(cars[k]), roofTri + 80 + k)
+    const cars = ['#7d8890', '#a85f4e', '#5f7d8a', '#b8b0a2', '#6e7a86', '#8f6a52', '#9aa3ad', '#7d6a8f']
+    const nCar = Math.min(8, nStall - 1)
+    for (let k = 0; k < nCar; k++) {
+      if (hash1(k * 3.7 + b.seed * 9.1) < 0.25) continue // some stalls stay empty
+      const t = ((k + 0.5) / nStall - 0.5) * rowLen * 0.92
+      addBox(buf, pkx + ux * t - sign * uz * 1.7, pkz + uz * t + sign * ux * 1.7, h + 0.08, alongX ? 1.9 : 4.3, alongX ? 4.3 : 1.9, 1.25, hexToRgb(cars[k]), roofTri + 80 + k)
     }
     // A second parking row on the opposite side of the slab, so both halves read.
-    const pk2x = e0x + sign * uz * 5.5, pk2z = e0z - sign * ux * 5.5
-    addBox(buf, pk2x, pk2z, h, alongX ? rowLen : 6.5, alongX ? 6.5 : rowLen, 0.08, hexToRgb('#a39d92'), roofTri + 96)
+    const pk2x = e0x + sign * uz * 6.5, pk2z = e0z - sign * ux * 6.5
+    const rowLen2 = rowLen * 0.7
+    addBox(buf, pk2x, pk2z, h, alongX ? rowLen2 : 6.5, alongX ? 6.5 : rowLen2, 0.08, hexToRgb('#a39d92'), roofTri + 96)
     for (let k = 0; k <= 4; k++) {
-      const t = (k / 4 - 0.5) * rowLen * 0.8
+      const t = (k / 4 - 0.5) * rowLen2 * 0.85
       addBox(buf, pk2x + ux * t, pk2z + uz * t, h + 0.08, alongX ? 0.12 : 5.2, alongX ? 5.2 : 0.12, 0.03, hexToRgb('#e8e4d8'), roofTri + 97 + k)
     }
-    // Solar field: six tilted panels in two rows of three on the far side.
+    // HVAC grid: large cooling units every ~20 m across the whole slab, jittered and
+    // kept off the edges. Units are deliberately big (2-3.5 m) so they read from
+    // the opening-view distance, where small props vanish into pixels.
+    const hvColor = hexToRgb('#b9bdb6')
+    let hv = 0
+    for (let gx = minX + 12; gx < maxX - 10 && hv < 16; gx += 20) {
+      for (let gz = minZ + 10; gz < maxZ - 8 && hv < 16; gz += 20) {
+        const jx = (hash1(gx * 0.37 + gz * 0.71 + b.seed * 5.3) - 0.5) * 8
+        const jz = (hash1(gx * 0.91 + gz * 0.23 + b.seed * 3.9) - 0.5) * 8
+        const px = gx + jx, pz = gz + jz
+        if (px < minX + 6 || px > maxX - 6 || pz < minZ + 6 || pz > maxZ - 6) continue
+        const s = 2.0 + hash1(px * 1.7 + pz * 2.3) * 1.5
+        addBox(buf, px, pz, h, s * 1.6, s * 1.1, 1.1 + (hv % 3) * 0.3, shade(hvColor, 0.9 + (hv % 3) * 0.06), roofTri + 110 + hv)
+        hv++
+      }
+    }
+    // A large painted pad (helipad / court marking) so the slab has one bold element
+    // readable from far away: light base with a lighter inner rectangle.
+    if (areaAbs > 500 && spanX > 24 && spanZ > 18) {
+      const padW = Math.min(spanX * 0.34, 20), padD = Math.min(spanZ * 0.32, 15)
+      const padX = minX + spanX * 0.34, padZ = minZ + spanZ * 0.62
+      addBox(buf, padX, padZ, h + 0.02, padW, padD, 0.05, hexToRgb('#b3ac9e'), roofTri + 160)
+      addBox(buf, padX, padZ, h + 0.08, padW * 0.55, padD * 0.55, 0.03, hexToRgb('#e8e2d2'), roofTri + 161)
+    }
+    // Roof garden: a green strip with planters and shrubs along one long side.
+    if (spanX > 40 || spanZ > 40) {
+      const garden = hexToRgb('#6f8f5a')
+      const alongGardenX = spanX >= spanZ
+      const glen = (alongGardenX ? spanX : spanZ) * 0.45
+      const gcx = alongGardenX ? minX + spanX * 0.3 : cx
+      const gcz = alongGardenX ? cz : minZ + spanZ * 0.3
+      addBox(buf, gcx, gcz, h + 0.05, alongGardenX ? glen : 8, alongGardenX ? 8 : glen, 0.12, shade(garden, 0.95 + hash1(b.seed * 8.3) * 0.1), roofTri + 130)
+      for (let k = 0; k < 4; k++) {
+        const t = (k / 3 - 0.5) * glen * 0.8
+        const sx = gcx + (alongGardenX ? t : 0)
+        const sz = gcz + (alongGardenX ? 0 : t)
+        addBox(buf, sx, sz, h + 0.17, 1.4, 1.4, 1.1 + hash1(k * 5.1 + b.seed * 13.7) * 0.7, hexToRgb(k % 2 ? '#4a7c3f' : '#5d8a48'), roofTri + 132 + k)
+      }
+    }
+    // Walkway strips: light paved paths crossing the slab so the roof has circulation.
+    addBox(buf, cx, minZ + spanZ * 0.5, h + 0.04, spanX * 0.86, 2.2, 0.04, hexToRgb('#c9c2ae'), roofTri + 140)
+    addBox(buf, minX + spanX * 0.5, cz, h + 0.04, 2.2, spanZ * 0.86, 0.04, hexToRgb('#c9c2ae'), roofTri + 141)
+    // Solar field: ten tilted panels in two rows on the far side.
     const rowA = toward(2, 0.55), rowB = toward(3, 0.55)
-    for (let r = 0; r < 2; r++) for (let k = 0; k < 3; k++) {
-      const t = 0.2 + k * 0.3
-      addSlab(buf, rowA[0] + (rowB[0] - rowA[0]) * t + (cx - rowA[0]) * r * 0.12, rowA[1] + (rowB[1] - rowA[1]) * t + (cz - rowA[1]) * r * 0.12, h + 0.5, 3.4, 2.2, 0.4, hexToRgb('#2c4a66'), roofTri + 84 + r * 3 + k, 'x')
+    for (let r = 0; r < 2; r++) for (let k = 0; k < 5; k++) {
+      const t = 0.1 + k * 0.2
+      addSlab(buf, rowA[0] + (rowB[0] - rowA[0]) * t + (cx - rowA[0]) * r * 0.12, rowA[1] + (rowB[1] - rowA[1]) * t + (cz - rowA[1]) * r * 0.12, h + 0.5, 3.4, 2.2, 0.4, hexToRgb('#2c4a66'), roofTri + 84 + r * 5 + k, 'x')
     }
     // Two skylight strips across the middle of the slab.
     const sk = toward(1, 0.35)
     addSlab(buf, sk[0], sk[1], h + 0.25, 12, 2.6, 0.15, hexToRgb('#8fb4c4'), roofTri + 92, 'x')
     const sk2 = toward(0, 0.35)
     addSlab(buf, sk2[0], sk2[1], h + 0.25, 8, 2.0, 0.15, hexToRgb('#8fb4c4'), roofTri + 102, 'x')
+    // Cooling tower on very large slabs: a pale cylinder with a dark rim.
+    if (areaAbs > 2000) {
+      addCylinder(buf, minX + spanX * 0.75, minZ + spanZ * 0.7, h, 2.2, 2.6, hexToRgb('#cdc8bc'), roofTri + 150)
+      addCylinder(buf, minX + spanX * 0.75, minZ + spanZ * 0.7, h + 2.6, 2.2, 0.3, hexToRgb('#5f6a72'), roofTri + 151)
+    }
   }
   // Balconies and sun shades on the street-facing wall of low residential blocks.
   const p0 = pts[0], p1 = pts[1]

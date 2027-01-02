@@ -54,8 +54,8 @@ function RidershipChart({ refs }: { refs: RefDoc | null }) {
           return (
             <g key={r.year}>
               <rect x={x} y={86 - h} width={52} height={h} rx={5} fill="url(#learn-bar)" />
-              <text x={x + 26} y={80 - h} textAnchor="middle" fontSize="11" fill="#4d443c" style={{ fontVariantNumeric: 'tabular-nums' }}>{r.value.toLocaleString('en-IN')}</text>
-              <text x={x + 26} y={100} textAnchor="middle" fontSize="11" fill="#4d443c">{r.year}</text>
+              <text x={x + 26} y={80 - h} textAnchor="middle" fontSize="11" style={{ fill: 'var(--c-ink-soft)', fontVariantNumeric: 'tabular-nums' }}>{r.value.toLocaleString('en-IN')}</text>
+              <text x={x + 26} y={100} textAnchor="middle" fontSize="11" style={{ fill: 'var(--c-ink-soft)' }}>{r.year}</text>
             </g>
           )
         })}

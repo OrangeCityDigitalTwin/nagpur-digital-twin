@@ -68,7 +68,12 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   sun.shadow.camera.right = 260
   sun.shadow.camera.top = 260
   sun.shadow.camera.bottom = -260
-  sun.shadow.bias = -0.0006
+  sun.shadow.bias = -0.0002
+  // normalBias pushes the shadow lookup along the surface normal: this is what removes
+  // the dotted self-shadow pattern (shadow acne) on sunlit walls and roofs. The shadow
+  // map texel is ~0.25 m (520 m / 2048), so ~1 m of bias is 4 texels — enough to
+  // cover slope error without detaching contact shadows.
+  sun.shadow.normalBias = 1.0
   // Softer shadow edges (radius applies with PCFShadowMap): morning light reads gentle.
   sun.shadow.radius = 3.5
   scene.add(sun, sun.target)

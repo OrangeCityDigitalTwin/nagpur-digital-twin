@@ -45,14 +45,16 @@ const HEAD_OFFSET: Record<VehicleKind, [number, number, number]> = {
   bus: [0, 1.0, -5.3],
 }
 /** Cap on the fleet so the draw and CPU cost stay small. */
-const FLEET_CAP = 900
+const FLEET_CAP = 1000
+/** Street trees on station-adjacent sidewalks, capped so the merged mesh stays small. */
+const TREE_CAP = 240
 /** Vehicles and people are only drawn within this distance of the camera. */
 const NEAR_RADIUS = 1100
 /** Street lamps: one post every this many metres of major street, capped. */
 const LAMP_STEP = 15
 const LAMP_CAP = 240
 /** People on the footpaths, capped so the frame stays light. */
-const PEOPLE_CAP = 720
+const PEOPLE_CAP = 820
 /** Bus stops every this many metres along a street, first one this far in. */
 const BUS_STOP_STEP = 380
 const BUS_STOP_START = 140
@@ -161,6 +163,21 @@ function bakeVehicle(root: THREE.Object3D): THREE.BufferGeometry {
   return merged
 }
 
+/** Flattens an indexed geometry to triangles and stamps a flat vertex colour on it. */
+function colorizeGeo(geo: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
+  const flat = geo.index !== null ? geo.toNonIndexed() : geo
+  const color = new THREE.Color(hex)
+  const count = flat.attributes.position.count
+  const colors = new Float32Array(count * 3)
+  for (let i = 0; i < count; i++) {
+    colors[i * 3] = color.r
+    colors[i * 3 + 1] = color.g
+    colors[i * 3 + 2] = color.b
+  }
+  flat.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+  return flat
+}
+
 function mergeGeos(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
   // Every part already shares the same attribute layout, so merge by hand.
   let total = 0
@@ -264,24 +281,33 @@ function kindFor(roadIndex: number, vehicleIndex: number, rec: RoadRec): Vehicle
 }
 
 /** Believable density: streets closer to the camera get more vehicles than far ones. */
-function streetDensity(road: RoadGeo, rec: RoadRec): number {
+function streetDensity(road: RoadGeo, rec: RoadRec, stationBoost: number): number {
   const mid = road.points[Math.floor(road.points.length / 2)]
   const d = Math.hypot(mid[0], mid[1])
   const tier = d < 500 ? 0 : d < 1500 ? 1 : d < 3500 ? 2 : 3
   // The fleet cap is spent near the centre first, so the opening view of the
   // city centre needs a higher density here or its streets read empty.
   const count = tier === 0 ? 26 : tier === 1 ? 12 : tier === 2 ? 4 : 2
-  return count + (rec.class <= 1 ? 2 : rec.class === 2 ? 1 : 0)
+  return count + (rec.class <= 1 ? 2 : rec.class === 2 ? 1 : 0) + stationBoost
+}
+
+/** Streets beside a metro station carry extra vehicles, so the station area reads busy. */
+function stationBoostOf(road: RoadGeo, stations: { x: number; z: number }[]): number {
+  const mid = road.points[Math.floor(road.points.length / 2)]
+  return stations.some(st => Math.hypot(mid[0] - st.x, mid[1] - st.z) < 260) ? 6 : 0
 }
 
 /** The fleet: every eligible street gets a vehicle, closest streets first, capped. */
-function buildFleet(roads: RoadGeo[], records: RoadRec[]): Vehicle[] {
+function buildFleet(roads: RoadGeo[], records: RoadRec[], stations: { x: number; z: number }[]): Vehicle[] {
   const eligible: number[] = []
   for (let ri = 0; ri < records.length; ri++) {
     const min = records[ri].class <= 2 ? 40 : 80
     if (roads[ri].len >= min) eligible.push(ri)
   }
-  eligible.sort((a, b) => streetDensity(roads[b], records[b]) - streetDensity(roads[a], records[a]))
+  const boost = new Map<number, number>()
+  for (const ri of eligible) boost.set(ri, stationBoostOf(roads[ri], stations))
+  const boostOf = (ri: number): number => boost.get(ri) ?? 0
+  eligible.sort((a, b) => streetDensity(roads[b], records[b], boostOf(b)) - streetDensity(roads[a], records[a], boostOf(a)))
   const counts = new Map<number, number>()
   let used = 0
   for (const ri of eligible) {
@@ -291,7 +317,7 @@ function buildFleet(roads: RoadGeo[], records: RoadRec[]): Vehicle[] {
   }
   for (const ri of eligible) {
     if (used >= FLEET_CAP) break
-    const add = Math.min(streetDensity(roads[ri], records[ri]), FLEET_CAP - used)
+    const add = Math.min(streetDensity(roads[ri], records[ri], boostOf(ri)), FLEET_CAP - used)
     counts.set(ri, (counts.get(ri) ?? 0) + add)
     used += add
   }
@@ -492,7 +518,7 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera, sta
         const d = Math.hypot(road.points[i][0] - st.x, road.points[i][1] - st.z)
         if (d < bestPoint) { bestPoint = d; sAt = road.cum[i] }
       }
-      for (let k = 0; k < 14 && people.length < PEOPLE_CAP; k++) {
+      for (let k = 0; k < 20 && people.length < PEOPLE_CAP; k++) {
         const seed = deterministic(Math.round(st.x) * 13 + Math.round(st.z) * 7 + k * 5)
         people.push({
           road: ri,
@@ -506,7 +532,7 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera, sta
       // read busy at the crossing as well as on the footpath.
       for (const end of [0, 1]) {
         const base = end === 0 ? 4 : road.len - 4
-        for (let k = 0; k < 5 && people.length < PEOPLE_CAP; k++) {
+        for (let k = 0; k < 7 && people.length < PEOPLE_CAP; k++) {
           const seed = deterministic(Math.round(st.x) * 11 + end * 3 + k * 5)
           people.push({
             road: ri,
@@ -564,7 +590,7 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera, sta
     if (file === null || !Array.isArray(file.roads)) return
     records = file.roads
     roads = records.map(prepareRoad)
-    vehicles = buildFleet(roads, records)
+    vehicles = buildFleet(roads, records, stationList)
     roadMesh = buildRoadMesh(roads, records)
     parent.add(roadMesh)
     const models = await Promise.all(KIND_ORDER.map(kind => tryLoadModel(MODEL_FOR[kind])))
@@ -589,6 +615,7 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera, sta
     headMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     parent.add(headMesh)
     buildLamps()
+    buildStreetTrees()
     const poolGeo = new THREE.PlaneGeometry(8, 20)
     poolGeo.rotateX(-Math.PI / 2)
     headPools = new THREE.InstancedMesh(
@@ -660,6 +687,39 @@ export function createTraffic(parent: THREE.Object3D, camera?: THREE.Camera, sta
       lampPools?.setMatrixAt(i, tmpM.makeTranslation(spot.hx, 0.06, spot.hz))
     })
     if (lampPools !== null) parent.add(lampPools)
+  }
+
+  /**
+   * Street trees on the sidewalks of the streets beside a metro station: a trunk and
+   * a canopy per tree, merged into one mesh. They soften the empty ground near
+   * the entrances, where the city reads as bare tan between buildings.
+   */
+  function buildStreetTrees(): void {
+    const geos: THREE.BufferGeometry[] = []
+    let planted = 0
+    for (let ri = 0; ri < records.length && planted < TREE_CAP; ri++) {
+      if (stationBoostOf(roads[ri], stationList) === 0) continue
+      const road = roads[ri]
+      const verge = roadWidth(records[ri]) / 2 + 2.0
+      for (let s = 10; s < road.len && planted < TREE_CAP; s += 16) {
+        const at = sample(road, s)
+        const side = planted % 2 === 0 ? 1 : -1
+        const px = at.x - at.dz * verge * side
+        const pz = at.z + at.dx * verge * side
+        const trunk = new THREE.CylinderGeometry(0.16, 0.24, 2.6, 6)
+        trunk.translate(px, 1.3, pz)
+        geos.push(colorizeGeo(trunk, '#6b4a33'))
+        const canopy = new THREE.IcosahedronGeometry(1.6, 0)
+        canopy.translate(px, 3.4, pz)
+        geos.push(colorizeGeo(canopy, '#4d8a55'))
+        planted++
+      }
+    }
+    if (geos.length === 0) return
+    const mesh = new THREE.Mesh(mergeGeos(geos), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }))
+    mesh.name = 'street-trees'
+    mesh.castShadow = true
+    parent.add(mesh)
   }
 
   /** init runs on the first frame, so the city is never held back by traffic. */

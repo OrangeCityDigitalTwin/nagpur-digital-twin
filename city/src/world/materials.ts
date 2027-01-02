@@ -26,12 +26,13 @@ if (vWall > 0.5) {
   else if ((vKind > 2.5 && vKind < 3.5) || (vKind > 5.5 && vKind < 6.5)) { cell = vec2(3.2, 4.2); yMin = 3.2; }
   else if (vKind > 3.5 && vKind < 4.5) { cell = vec2(1.8, 2.2); yMin = 4.0; }
   else if (vKind > 4.5 && vKind < 5.5) cell = vec2(2.8, 3.6);
-  // Per-building rhythm: some facades read as horizontal glass ribbons, others as
-  // punched square windows, so two blocks never share one identical grid.
+  // Per-building rhythm: some facades read as horizontal glass ribbons, others as vertical
+  // ribbons or punched square windows, so two blocks never share one identical grid.
   float rr = wHash(vec2(vSeed * 9.1, 3.7));
   vec2 cellR = cell;
   if (vKind < 3.5 || (vKind > 4.5 && vKind < 5.5)) {
     if (rr > 0.62) cellR = vec2(cell.x * 2.1, cell.y * 0.85);
+    else if (rr > 0.45) cellR = vec2(cell.x * 0.6, cell.y * 1.35);
     else if (rr < 0.25) cellR = vec2(cell.x * 0.82, cell.y * 1.15);
   }
   // The ground floors of shops and civic halls read as wide glass ribbons
@@ -58,15 +59,24 @@ if (vWall > 0.5) {
     float px = min(cellR.x / fw.x, cellR.y / fw.y);
     // Strong distance fade: far windows collapse into the wall instead of turning
     // into a salt-and-pepper grid of dots.
-    float fade = smoothstep(1.0, 3.0, px);
+    float fade = smoothstep(1.5, 4.0, px);
+    // Thin features (frames, sills, shutters, highlight streaks, per-floor tone and the
+    // per-window brightness jitter) are one pixel wide and alias into black-and-white
+    // dots long before the panes themselves do — they fade out earlier.
+    float fine = smoothstep(3.0, 8.0, px);
     float m = pane * fade;
-    float fm = frame * fade;
-    float sm = sill * fade;
-    // Night lighting per floor band, not per window: whole floors glow together,
-    // so the facade never reads as random noise at distance.
+    float fm = frame * fade * fine;
+    float sm = sill * fade * fine;
+    // Night lighting per floor band, not per window: whole floors glow together.
+    // The per-window jitter only applies while a window is at least a few pixels wide,
+    // so distant facades never sparkle like noise at night.
     float r = wHash(vec2(id.y * 3.7, vSeed * 21.3));
-    float r2 = wHash(id * 1.7 + vSeed * 7.3);
-    float lit = step(0.5, r) * (0.35 + 0.5 * r2);
+    float rWin = wHash(id * 1.7 + vSeed * 7.3);
+    float r2 = mix(0.5, rWin, fine);
+    // Whole floors glow together at a distance (no sparkle), but up close individual
+    // windows switch on and off, so night facades never read as one striped board.
+    float perWin = mix(step(0.5, r), step(0.38 + 0.34 * r, rWin), fine);
+    float lit = perWin * (0.35 + 0.5 * r2);
     // Per-building frame tint: warm cream to cool grey, so neighbouring blocks
     // differ in their window frames too.
     vec3 frameTint = mix(vec3(0.93, 0.90, 0.84), vec3(0.80, 0.77, 0.70), wHash(vec2(vSeed * 5.3, 9.1)));
@@ -78,22 +88,23 @@ if (vWall > 0.5) {
     // Per-building glass tint: cool blue, neutral silver or warm amber, so whole
     // blocks differ from each other in daylight instead of one blue grid.
     vec3 glassTint = rr > 0.66 ? vec3(0.52, 0.63, 0.76) : (rr > 0.33 ? vec3(0.62, 0.68, 0.70) : vec3(0.70, 0.66, 0.56));
-    vec3 dayGlass = glassTint * skyGrad * (0.90 + 0.18 * r2);
+    vec3 dayGlass = glassTint * skyGrad * (0.92 + 0.14 * r2);
     vec3 nightGlass = vec3(0.12, 0.15, 0.19);
     diffuseColor.rgb = mix(diffuseColor.rgb, mix(nightGlass, dayGlass, 1.0 - uNight), m * 0.88);
     // Diagonal sky reflection streak on the glass.
     float hl = smoothstep(0.30, 0.38, f.x + 0.45 * f.y) * (1.0 - smoothstep(0.46, 0.54, f.x + 0.45 * f.y));
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.92, 0.97), hl * m * (1.0 - uNight) * 0.55);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.92, 0.97), hl * m * (1.0 - uNight) * 0.55 * fine);
     // Per-floor tone: each floor row sits slightly darker or lighter, so tall
-    // facades read as stacked floors instead of one flat wall.
+    // facades read as stacked floors instead of one flat wall. Fades with distance so
+    // sub-pixel floor rows never stripe the wall.
     float bandTone = wHash(vec2(id.y * 2.9 + vSeed * 11.7, 4.3));
-    diffuseColor.rgb *= 0.95 + 0.10 * bandTone;
+    diffuseColor.rgb *= 0.96 + 0.08 * bandTone * fine;
     // Office blocks: every few rows get a warm accent spandrel band, so whole
     // buildings differ in colour, not only in window tint.
     if (vKind > 1.5 && vKind < 2.5) {
       float accent = step(0.80, wHash(vec2(id.y * 5.1 + vSeed * 3.1, 6.7)));
       float band = (1.0 - smoothstep(0.015, 0.05, abs(f.y - 0.10))) * (1.0 - pane - frame);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.48, 0.30), clamp(band, 0.0, 1.0) * accent * fade * 0.55);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.48, 0.30), clamp(band, 0.0, 1.0) * accent * fade * fine * 0.55);
     }
     // Street level of homes: coloured shutters flank the window.
     if (vKind < 1.5 && vWin.y < 3.4) {
@@ -101,7 +112,7 @@ if (vWall > 0.5) {
       vec3 shutter = sh < 0.33 ? vec3(0.62, 0.32, 0.24) : (sh < 0.66 ? vec3(0.24, 0.45, 0.52) : vec3(0.78, 0.62, 0.26));
       float side = smoothstep(0.04, 0.10, f.x) * (1.0 - smoothstep(0.15, 0.19, f.x))
                + smoothstep(0.81, 0.85, f.x) * (1.0 - smoothstep(0.90, 0.96, f.x));
-      diffuseColor.rgb = mix(diffuseColor.rgb, shutter, clamp(side, 0.0, 1.0) * fade * 0.85);
+      diffuseColor.rgb = mix(diffuseColor.rgb, shutter, clamp(side, 0.0, 1.0) * fade * fine * 0.85);
     }
     winLit = lit * uNight * m;
   }

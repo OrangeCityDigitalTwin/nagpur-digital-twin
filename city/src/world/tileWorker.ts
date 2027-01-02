@@ -111,15 +111,36 @@ function nearPark(x: number, z: number, margin: number): boolean {
   return false
 }
 
-/** Lines residential and secondary streets with street trees so the city reads green. */
+/** Trees may not stand on another road's carriageway or on water, parks, yards. */
+function blockedByOtherRoads(x: number, z: number, self: RoadInput, roads: RoadInput[]): boolean {
+  for (const road of roads) {
+    if (road === self || road.pts.length < 2) continue
+    const hw = road.width / 2 + 1.2
+    for (let i = 0; i + 1 < road.pts.length; i++) {
+      const p = road.pts[i], q = road.pts[i + 1]
+      const dx = q[0] - p[0], dz = q[1] - p[1]
+      const len2 = dx * dx + dz * dz
+      if (len2 < 0.001) continue
+      let t = ((x - p[0]) * dx + (z - p[1]) * dz) / len2
+      t = Math.max(0, Math.min(1, t))
+      const px = p[0] + dx * t - x, pz = p[1] + dz * t - z
+      if (px * px + pz * pz < hw * hw) return true
+    }
+  }
+  return false
+}
+
+/** Lines streets with street trees so the city reads green. Main roads go first and get
+ *  the denser planting, so the opening view shows trees along its own streets. */
 function generateTrees(roads: RoadInput[], seed: number): TreeInput[] {
   const trees: TreeInput[] = []
   const rnd = mulberry(seed)
-  for (const road of roads) {
+  const ordered = [...roads].sort((a, b) => a.cls - b.cls)
+  for (const road of ordered) {
     if (road.pts.length < 2) continue
-    const spacing = road.cls >= 3 ? 9 : 12
+    const spacing = road.cls <= 1 ? 8 : road.cls === 2 ? 10 : 12
     const off = road.width / 2 + 2.2
-    for (let i = 0; i + 1 < road.pts.length && trees.length < 240; i++) {
+    for (let i = 0; i + 1 < road.pts.length && trees.length < 340; i++) {
       const p = road.pts[i], q = road.pts[i + 1]
       const dx = q[0] - p[0], dz = q[1] - p[1]
       const len = Math.hypot(dx, dz)
@@ -127,11 +148,11 @@ function generateTrees(roads: RoadInput[], seed: number): TreeInput[] {
       const ux = dx / len, uz = dz / len
       const nx = -uz, nz = ux
       let t = 6 + rnd() * 6
-      while (t + 4 < len && trees.length < 240) {
+      while (t + 4 < len && trees.length < 340) {
         for (const side of [1, -1]) {
           const cx = p[0] + ux * t + nx * side * off
           const cz = p[1] + uz * t + nz * side * off
-          if (!blocked(cx, cz) && rnd() < 0.95) trees.push({ x: cx, z: cz, seed: rnd() })
+          if (!blocked(cx, cz) && !blockedByOtherRoads(cx, cz, road, roads) && rnd() < 0.95) trees.push({ x: cx, z: cz, seed: rnd() })
         }
         t += spacing + rnd() * 6
       }

@@ -98,6 +98,48 @@ export class BaseLayer {
     this.forest.name = 'forest'
     this.group.add(this.forest)
 
+    // Gravel walking paths: a loop inset from each park's edge plus a crossing path
+    // through the middle, so parks read as places to walk through, not flat green.
+    const pathGeos: THREE.BufferGeometry[] = []
+    for (const ring of data.park) {
+      const pts: [number, number][] = []
+      let px = Number(ring[1]) / 10, pz = Number(ring[2]) / 10
+      pts.push([px, pz])
+      for (let i = 3; i + 1 < ring.length; i += 2) { px += Number(ring[i]) / 10; pz += Number(ring[i + 1]) / 10; pts.push([px, pz]) }
+      if (pts.length < 3) continue
+      let area = 0
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length]
+        area += a[0] * b[1] - b[0] * a[1]
+      }
+      area = Math.abs(area) / 2
+      if (area < 1200) continue // tiny parks stay plain grass
+      const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length
+      const cz = pts.reduce((s, p) => s + p[1], 0) / pts.length
+      const inset = Math.min(8, Math.max(3, Math.sqrt(area) * 0.14))
+      const loop = pts.map((p): [number, number] => {
+        const d = Math.hypot(p[0] - cx, p[1] - cz) || 1
+        const f = Math.max(0, (d - inset) / d)
+        return [cx + (p[0] - cx) * f, cz + (p[1] - cz) * f]
+      })
+      const dmLine = (w: number, ps: [number, number][]): number[] => {
+        const out = [w * 10, ps[0][0] * 10, ps[0][1] * 10]
+        for (let i = 1; i < ps.length; i++) out.push((ps[i][0] - ps[i - 1][0]) * 10, (ps[i][1] - ps[i - 1][1]) * 10)
+        return out
+      }
+      pathGeos.push(geometryOf(buildRibbon(dmLine(2.4, [...loop, loop[0]]), 0.07, '#cbb9a0')))
+      pathGeos.push(geometryOf(buildRibbon(dmLine(1.8, [loop[0], loop[Math.floor(loop.length / 2)], loop[0]]), 0.07, '#cbb9a0')))
+    }
+    if (pathGeos.length > 0) {
+      const pathMerged = mergeGeometries(pathGeos)
+      if (pathMerged) {
+        const pathMesh = new THREE.Mesh(pathMerged, flatMaterial())
+        pathMesh.name = 'parkPaths'
+        this.extras.push(pathMesh)
+        this.group.add(pathMesh)
+      }
+    }
+
     // Trees inside parks and forests, as instanced trunk + canopy meshes. The whole-city
     // mesh is re-drawn into the shadow map every frame (one bounding sphere), so the
     // density is kept light and the trees do not cast shadows; park shade comes from

@@ -30,14 +30,14 @@ function QrCode({ code }: { code: string }) {
 function Gate() {
   return (
     <svg width="190" height="52" viewBox="0 0 190 52" role="img" aria-label="Ticket scanned at the gate">
-      <rect x="2" y="14" width="9" height="38" rx="2" fill="#57504a" />
-      <rect x="179" y="14" width="9" height="38" rx="2" fill="#57504a" />
+      <rect x="2" y="14" width="9" height="38" rx="2" style={{ fill: 'var(--c-ink-soft)' }} />
+      <rect x="179" y="14" width="9" height="38" rx="2" style={{ fill: 'var(--c-ink-soft)' }} />
       <rect className="gate-arm" x="8" y="30" width="70" height="6" rx="3" fill="#c2410c" />
       <rect className="gate-arm" x="112" y="30" width="70" height="6" rx="3" fill="#c2410c" style={{ transformOrigin: '182px 33px' }} />
       <rect className="gate-scanline" x="60" y="4" width="70" height="4" rx="2" fill="#c2410c" />
       <g className="gate-walker">
-        <circle cx="24" cy="16" r="6" fill="#241a12" />
-        <rect x="20" y="24" width="8" height="18" rx="3" fill="#241a12" />
+        <circle cx="24" cy="16" r="6" style={{ fill: 'var(--c-ink)' }} />
+        <rect x="20" y="24" width="8" height="18" rx="3" style={{ fill: 'var(--c-ink)' }} />
       </g>
     </svg>
   )

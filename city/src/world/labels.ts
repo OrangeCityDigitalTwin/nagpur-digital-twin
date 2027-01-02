@@ -1,7 +1,7 @@
 /** Tidy name signs from labels.json: a small icon and a colour per kind, a view
- *  range per importance rank, at most 12 signs at once (6 on a phone), never
+ *  range per importance rank, at most 12 signs at once (4 on a phone), never
  *  covering each other or the station signs. Signs closer than 40 m stay hidden
- *  and none grows past 180 px on screen (130 px on a phone). Duplicate names
+ *  and none grows past 180 px on screen (140 px on a phone). Duplicate names
  *  within 300 m are merged into one sign. */
 import { CanvasTexture, Group, Sprite, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three'
 import type { PerspectiveCamera, Scene } from 'three'
@@ -306,7 +306,7 @@ function makeSign(row: LabelRow): Sprite {
   const sp = new Sprite(new SpriteMaterial({ map, transparent: true, depthWrite: false, depthTest: false, fog: false, toneMapped: false }))
   sp.userData.size = [c.width / 150, c.height / 150]
   // The name font size as a fraction of the canvas height, so the on-screen text size in pixels
-  // can be checked against the 11 px readability floor.
+  // can be checked against the readability floor (11 px desktop, 10 px phone).
   sp.userData.textRatio = 36 / c.height
   sp.raycast = () => undefined
   return sp
@@ -326,8 +326,14 @@ export function placeLabels(host: LabelHost, rows: LabelRow[]): { show(on: boole
     const vp = host.viewport()
     const phone = cam.aspect < 0.9
     const edges = chromeEdge(vp, phone)
-    const cap = phone ? 6 : 12
-    const widthCap = phone ? 130 : 180
+    const cap = phone ? 4 : 12
+    // The phone cap is wider than before (140 instead of 130): at 130 the cap shrank
+    // most pills enough that their text fell under the readability floor and every
+    // place name disappeared from the phone map, leaving only the station chips.
+    const widthCap = phone ? 140 : 180
+    // The phone text floor is 10 px instead of 11: the same pills that were readable
+    // ghosts on a desktop no longer vanish entirely on a small screen.
+    const textFloor = phone ? 10 : 11
     // The station signs first, so a label never lands on top of one. When the station signs are
     // active, their actually-placed rectangles (after stacking and dot replacement) are used, so a
     // label never covers a sign that was moved away from its base position.
@@ -356,7 +362,7 @@ export function placeLabels(host: LabelHost, rows: LabelRow[]): { show(on: boole
       e.sp.scale.set(e.sp.userData.size[0] * h, e.sp.userData.size[1] * h, 1)
       let hx = e.sp.scale.x / 2 / Math.max(1, e.d * tanHalf * cam.aspect)
       let hy = e.sp.scale.y / 2 / Math.max(1, e.d * tanHalf)
-      // Cap the on-screen width at 180 px on desktop and 130 px on a phone.
+      // Cap the on-screen width at 180 px on desktop and 140 px on a phone.
       const widthPx = hx * vp.w
       if (widthPx > widthCap) {
         const s = widthCap / widthPx
@@ -364,8 +370,8 @@ export function placeLabels(host: LabelHost, rows: LabelRow[]): { show(on: boole
         hx *= s
         hy *= s
       }
-      // A sign whose text would fall under 11 px is not shown at all.
-      if ((e.sp.userData.textRatio as number) * hy * vp.h < 11) { e.sp.visible = false; continue }
+      // A sign whose text would fall under the readability floor is not shown at all.
+      if ((e.sp.userData.textRatio as number) * hy * vp.h < textFloor) { e.sp.visible = false; continue }
       // a sign that would hang over the screen edge stays hidden instead of clipped; the
       // margin is in pixels (10) so a pill never sits flush against the viewport edge on
       // any screen size, where a 2% NDC margin is only ~4 px and reads as clipped
@@ -379,8 +385,10 @@ export function placeLabels(host: LabelHost, rows: LabelRow[]): { show(on: boole
       if (taken.some((t) => overlaps(rect, t))) { e.sp.visible = false; continue }
       taken.push(rect)
       e.sp.visible = true
-      // Fade from halfway out, but never below 45%: distant pills calm down without vanishing.
-      const fade = e.d > range * 0.45 ? Math.max(0.45, 1 - (e.d - range * 0.45) / (range * 0.55)) : 1
+      // Fade from three-quarters out, but never below 85%: the old 65% floor let mid-distance
+      // pills blend into a bright day sky (washed out) and into the dark night city (dim),
+      // so the name stopped reading against both.
+      const fade = e.d > range * 0.55 ? Math.max(0.85, 1 - (e.d - range * 0.55) / (range * 0.45)) : 1
       e.sp.material.opacity = fade
       shown++
     }

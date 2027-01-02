@@ -104,8 +104,10 @@ export function TopBar(p: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exploreOpen, shareOpen])
 
+  // A balanced 3-column grid: with plain flex-wrap the share button fell alone onto a
+  // second line on a 390 px phone; three per row keeps the row even at any phone width.
   const viewTools = (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
       <button type="button" className="ui-btn" aria-label={`Compass, facing ${deg} degrees ${cardinal(deg)}. Click to face north`} title="Face north" onClick={p.onNorth}>
         <Compass size={16} aria-hidden="true" /> <span style={{ fontVariantNumeric: 'tabular-nums' }}>{cardinal(deg)}</span>
       </button>

@@ -1,5 +1,5 @@
 /** Trip planner: "Where to?" with ready examples, from/to (station, place or a picked point), up to three results. */
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type RefObject } from 'react'
 import { MapPin } from 'lucide-react'
 import type { Spot, StationInfo, Trip } from '../contract'
 import type { RawPlace } from './stand-in/data'
@@ -29,6 +29,8 @@ interface Props {
   pickTarget: 'from' | 'to' | null
   onPickTarget(t: 'from' | 'to' | null): void
   trips: Trip[] | null
+  /** The results block, so the planner can scroll it into view after a plan. */
+  resultsRef?: RefObject<HTMLDivElement | null>
   onPlan(from: string | Spot, to: string | Spot, at: number): void
   onSee(trip: Trip): void
   onBuy(trip: Trip): void
@@ -132,7 +134,7 @@ export function TripPlanner(p: Props) {
             type="time"
             step={60}
             className="ui-input"
-            style={{ width: 130, minHeight: 34, padding: '4px 8px' }}
+            style={{ width: 130 }}
             value={atTime}
             aria-label="Departure time"
             onChange={(e) => setAtTime(e.target.value)}
@@ -144,7 +146,7 @@ export function TripPlanner(p: Props) {
       <button type="button" className="ui-primary" onClick={() => planWith(p.from, p.to)}>Find trips</button>
 
       {p.trips && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div ref={p.resultsRef ?? undefined} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div className="ui-section-title" style={{ margin: '4px 0 0' }}>Results</div>
           {p.trips.length === 0 && <div className="ui-muted">No trip found. Try another station or place.</div>}
           {p.trips.map((trip, i) => (

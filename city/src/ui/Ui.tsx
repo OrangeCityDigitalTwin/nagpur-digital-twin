@@ -91,6 +91,7 @@ export function Ui({ world, transit }: Props) {
   const [about, setAbout] = useState(false)
   const [progress, setProgress] = useState<LoadProgress | null>(null)
   const ticketRef = useRef<HTMLDivElement>(null)
+  const resultsRef = useRef<HTMLDivElement>(null)
 
   // loading: the thin top line follows the streaming city; controls are usable right away
   useEffect(() => {
@@ -209,6 +210,9 @@ export function Ui({ world, transit }: Props) {
     if (at && /^\d{1,2}:\d{2}$/.test(at)) {
       const [h, min] = at.split(':').map(Number)
       world.clock.set(utcMidnightMs() + (h * 60 + min - 330) * 60_000)
+      // sync the interface at once: without this the panel keeps the day theme for the
+      // first second (until the one-second tick) over an already-night scene
+      setSimNow(world.clock.now())
     }
     const x = q.get('x')
     const z = q.get('z')
@@ -537,6 +541,7 @@ export function Ui({ world, transit }: Props) {
               pickTarget={pickTarget}
               onPickTarget={setPickTarget}
               trips={trips}
+              resultsRef={resultsRef}
               onPlan={(f, t, at) => {
                 const pf = pointOf(f)
                 const pt = pointOf(t)
@@ -544,6 +549,17 @@ export function Ui({ world, transit }: Props) {
                 setTrips(withWalk(withFares(transit.plan(planSpot(f), planSpot(t), at)), pf, pt, at))
                 setShowTickets(true)
                 if (isPhone) setSheetExpanded(true)
+                // on a phone sheet the results land below the fold, so bring them into view;
+                // only when they are not already fully visible, so the view never jumps
+                window.setTimeout(() => {
+                  const el = resultsRef.current
+                  const scroller = el?.closest('.ui-scroll') as HTMLElement | null
+                  if (el && scroller) {
+                    const r = el.getBoundingClientRect()
+                    const s = scroller.getBoundingClientRect()
+                    if (r.bottom > s.bottom - 8) scroller.scrollTop += r.top - s.top - 8
+                  }
+                }, 90)
               }}
               onSee={(trip) => { void seeTrip(trip) }}
               onBuy={buyTicket}

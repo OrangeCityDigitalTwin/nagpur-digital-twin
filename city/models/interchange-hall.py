@@ -22,6 +22,19 @@ SIGN = L.material('sign', '#ffd9a0', roughness=0.4, emission=1.6)
 L.box('hall-body', (26, 36, 24), (0, 0, 12), STONE, bevel_width=0.25)
 # Parapet band at the roof line.
 L.box('hall-parapet', (26.4, 36.4, 0.8), (0, 0, 24.2), DARK, bevel_width=0.1)
+# Rooftop mechanical deck: walkway strips, HVAC units, skylights, a plant room and a
+# cooling tower, so the broad roof reads as working infrastructure from above.
+L.box('roof-walkway-a', (24, 2.2, 0.15), (0, 0, 24.7), STONE_LIGHT)
+L.box('roof-walkway-b', (2.2, 34, 0.15), (4, 0, 24.7), STONE_LIGHT)
+L.box('hvac-a', (3.2, 2.2, 1.6), (-8, 12, 25.4), STEEL, bevel_width=0.08)
+L.box('hvac-b', (2.6, 2.0, 1.3), (-3, -13, 25.3), STEEL, bevel_width=0.08)
+L.box('hvac-c', (3.0, 2.4, 1.8), (8, 8, 25.5), STEEL, bevel_width=0.08)
+L.box('hvac-d', (2.4, 2.0, 1.2), (9, -9, 25.2), STEEL, bevel_width=0.08)
+L.box('skylight-a', (10, 2.4, 0.5), (-4, 4, 24.9), GLASS)
+L.box('skylight-b', (8, 2.0, 0.5), (5, -4, 24.9), GLASS)
+L.box('plant-room', (4, 3, 2.6), (0, 14, 25.9), STONE, bevel_width=0.1)
+L.cylinder('cooling-tower', 1.6, 2.2, (-9, -8, 25.7), DARK, verts=12)
+L.cylinder('cooling-rim', 1.7, 0.3, (-9, -8, 26.9), STEEL, verts=12)
 # West curtain wall and entrance portal, facing the station.
 L.box('curtain-wall', (0.6, 30, 15), (-13.2, 0, 9.5), GLASS)
 L.box('entrance-portal', (1.2, 9, 5.5), (-13.3, 0, 2.75), DARK)

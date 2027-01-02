@@ -126,9 +126,9 @@ function meshColor(mesh: THREE.Mesh, stripe: THREE.Color | null): THREE.Color {
   // The line band on each car carries the line colour, by mesh name or material name.
   const named = mesh.name.startsWith('line') || mesh.name.startsWith('stripe')
   if (stripe !== null && (named || mat.name === 'line')) return stripe
-  // The car body carries a light tint of the line colour, so even a distant train
+  // The car body carries a strong tint of the line colour, so even a distant train
   // reads as its line: Orange Line trains orange, Aqua Line aqua.
-  if (stripe !== null && mat.name === 'body') return stripe.clone().lerp(new THREE.Color('#f4f6f8'), 0.45)
+  if (stripe !== null && mat.name === 'body') return stripe.clone().lerp(new THREE.Color('#f4f6f8'), 0.22)
   return mat.color !== undefined ? mat.color : new THREE.Color('#cccccc')
 }
 
@@ -218,6 +218,14 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, x: number, y: numb
   ctx.fillText(text, x, y)
 }
 
+/** Keeps text plates sharp from a distance: full mip chain plus the renderer's max anisotropy. */
+function sharpen(texture: THREE.CanvasTexture, maxAnisotropy: number): void {
+  texture.generateMipmaps = true
+  texture.minFilter = THREE.LinearMipmapLinearFilter
+  texture.magFilter = THREE.LinearFilter
+  texture.anisotropy = maxAnisotropy
+}
+
 /** Traces a rounded-rectangle path, as on the real platform name boards. */
 function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   ctx.beginPath()
@@ -233,7 +241,10 @@ function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: num
  *  strips top and bottom, teal rim, white Devanagari over "Marathi • English". */
 function drawNameCell(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, name: string, nameMr: string, color: THREE.Color): void {
   const pad = 12
+  // The whole cell carries the board colour, so mipmaps at distance never bleed
+  // transparent neighbours into the board's edges.
   ctx.fillStyle = '#1d7a4e'
+  ctx.fillRect(x, y, w, h)
   roundedRect(ctx, x + pad, y + pad, w - 2 * pad, h - 2 * pad, 42)
   ctx.fill()
   ctx.lineWidth = 7
@@ -251,28 +262,23 @@ function drawNameCell(ctx: CanvasRenderingContext2D, x: number, y: number, w: nu
 }
 
 /**
- * Rooftop name plate cell: dark background, line-coloured bands top and bottom, and the
- * station name in large white English and Marathi letters, meant to be read from above.
+ * Rooftop name plate cell: the line colour fills the whole plate and the station name
+ * in white letters fills it, meant to be read from above and from far away. Every cell
+ * of one atlas carries the same line colour, so mipmaps at distance never bleed
+ * between cells.
  */
 function drawRoofCell(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, name: string, nameMr: string, color: THREE.Color): void {
-  const pad = 10
-  ctx.fillStyle = '#252b34'
-  roundedRect(ctx, x + pad, y + pad, w - 2 * pad, h - 2 * pad, 36)
-  ctx.fill()
   ctx.fillStyle = `#${color.getHexString()}`
-  ctx.fillRect(x + pad + 16, y + pad + 6, w - 2 * pad - 32, 10)
-  ctx.fillRect(x + pad + 16, y + h - pad - 16, w - 2 * pad - 32, 10)
-  ctx.fillStyle = '#f6f4ee'
+  ctx.fillRect(x, y, w, h)
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   const mr = nameMr !== '' && nameMr !== name ? nameMr : name
-  // Two separated lines: Marathi on top, English below, both clear of the colour
-  // stripes so the plate reads from above and from the opening angle.
+  // Two separated lines: Marathi on top, English below, both sized to fill the plate.
   if (mr !== name) {
-    fitText(ctx, mr, x + w / 2, y + h * 0.36, w - 60, 62)
-    fitText(ctx, name, x + w / 2, y + h * 0.67, w - 60, 54)
+    fitText(ctx, mr, x + w / 2, y + h * 0.3, w - 36, 64)
+    fitText(ctx, name, x + w / 2, y + h * 0.72, w - 36, 64)
   } else {
-    fitText(ctx, name, x + w / 2, y + h * 0.52, w - 60, 72)
+    fitText(ctx, name, x + w / 2, y + h * 0.52, w - 36, 104)
   }
 }
 
@@ -295,6 +301,14 @@ function addTrackPiece(ls: LineScene, geos: THREE.BufferGeometry[], midMetres: n
         const mesh = obj as THREE.Mesh
         if (mesh.isMesh) geos.push(bakePart(mesh, meshColor(mesh, ls.color)))
       })
+      // Line-colour edge strips: the elevated deck itself carries the line colour,
+      // so the viaduct reads as an orange or aqua ribbon from the opening view.
+      for (const side of [-4.15, 4.15]) {
+        const strip = new THREE.BoxGeometry(0.35, 0.3, segLen)
+        strip.rotateY(yaw)
+        strip.translate(tp.x + tp.tz * side, h + 0.05, tp.z - tp.tx * side)
+        geos.push(colorize(strip, ls.color))
+      }
       return
     }
     // Until the Blender viaduct arrives: a plain deck slab on two piers.
@@ -308,6 +322,12 @@ function addTrackPiece(ls: LineScene, geos: THREE.BufferGeometry[], midMetres: n
       pier.rotateY(yaw)
       pier.translate(tp.x + tp.tz * side, pierH / 2, tp.z - tp.tx * side)
       geos.push(colorize(pier, new THREE.Color('#c2b8a6')))
+    }
+    for (const side of [-4.15, 4.15]) {
+      const strip = new THREE.BoxGeometry(0.35, 0.3, segLen)
+      strip.rotateY(yaw)
+      strip.translate(tp.x + tp.tz * side, h + 0.05, tp.z - tp.tx * side)
+      geos.push(colorize(strip, ls.color))
     }
     return
   }
@@ -477,7 +497,9 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     }
     const lightsGeo = mergeGeometries(geos, false)
     if (lightsGeo === null) return
-    ls.lightsMesh = new THREE.Mesh(lightsGeo, new THREE.MeshBasicMaterial({ color: '#ffd9a0' }))
+    // Warm lamps tinted with the line colour: at night the lit viaduct and
+    // platforms carry the line's identity instead of generic white light.
+    ls.lightsMesh = new THREE.Mesh(lightsGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd9a0').lerp(ls.color, 0.45) }))
     ls.lightsMesh.name = 'station-lights'
     ls.meshes.push(ls.lightsMesh)
     world.scene.add(ls.lightsMesh)
@@ -502,7 +524,7 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     }
     const geo = mergeGeometries(geos, false)
     if (geo === null) return
-    ls.deckLightsMesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#e8a45c' }))
+    ls.deckLightsMesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color('#e8a45c').lerp(ls.color, 0.5) }))
     ls.deckLightsMesh.name = 'deck-lights'
     ls.meshes.push(ls.deckLightsMesh)
     world.scene.add(ls.deckLightsMesh)
@@ -564,6 +586,10 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true })
     ls.headMesh = new THREE.InstancedMesh(headGeo, bodyMat, ls.headCapacity)
     ls.midMesh = new THREE.InstancedMesh(midGeo, bodyMat, ls.midCapacity)
+    // Named so a test can sweep the instance counts: a parked train would show up
+    // here as instances that no run of the timetable accounts for.
+    ls.headMesh.name = `train-head-${ls.line.id}`
+    ls.midMesh.name = `train-mid-${ls.line.id}`
     if (lightGeo !== null) ls.lightMesh = new THREE.InstancedMesh(lightGeo, lightMat, ls.lightCapacity)
     if (glowGeo !== null) ls.glowMesh = new THREE.InstancedMesh(glowGeo, lightMat, ls.glowCapacity)
     if (midGlowGeo !== null) ls.midGlowMesh = new THREE.InstancedMesh(midGlowGeo, lightMat, ls.midGlowCapacity)
@@ -571,11 +597,31 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       // Continuous warm band along both window rows of a car (car-local: y is the
       // length axis, z is height), merged into one geometry per instance.
       const bandParts: THREE.BufferGeometry[] = []
-      for (const s of [-1.46, 1.46]) {
-        const band = new THREE.BoxGeometry(0.1, 11.4, 0.72)
-        band.translate(s, 0, 2.75)
-        bandParts.push(colorize(band, new THREE.Color('#ffd9a0')))
+      // Side window panes, proud of the body so the lit windows read from oblique
+      // angles. Split into separate panes with gaps: one continuous strip read as
+      // a blown-out white paper band at close range; individual panes read as
+      // the lit windows of a real train, night and day alike.
+      const PANE_LEN = 1.55
+      const PANES = 6
+      const paneGap = (11.4 - PANES * PANE_LEN) / (PANES - 1)
+      for (const s of [-1.48, 1.48]) {
+        for (let p = 0; p < PANES; p++) {
+          const pane = new THREE.BoxGeometry(0.16, PANE_LEN, 0.9)
+          pane.translate(s, -11.4 / 2 + PANE_LEN / 2 + p * (PANE_LEN + paneGap), 2.7)
+          bandParts.push(colorize(pane, new THREE.Color('#f2b872')))
+        }
       }
+      // Warm roof-edge lines: from behind and above (ride mode, opening view) the
+      // car sides turn away, so the train still reads as a lit body at night.
+      // They sit just above the body top so they are not buried inside the shell.
+      for (const s of [-1.2, 1.2]) {
+        const edge = new THREE.BoxGeometry(0.24, 11.6, 0.14)
+        edge.translate(s, 0, 3.56)
+        bandParts.push(colorize(edge, new THREE.Color('#f2b872')))
+      }
+      // No line-colour skirt here: the body geometry is already tinted with the
+      // line colour, and a full-bright skirt read as a flat saturated block
+      // from behind at night.
       const bandGeo = mergeGeometries(bandParts, false)
       if (bandGeo !== null) ls.bandMesh = new THREE.InstancedMesh(bandGeo, new THREE.MeshBasicMaterial({ vertexColors: true }), ls.bandCapacity)
     }
@@ -670,6 +716,7 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     sts.forEach((s, i) => drawNameCell(ctx, (i % cols) * cellW, Math.floor(i / cols) * cellH, cellW, cellH, s.name, s.nameMr, ls.color))
     const texture = new THREE.CanvasTexture(canvas)
     texture.colorSpace = THREE.SRGBColorSpace
+    sharpen(texture, world.renderer.capabilities.getMaxAnisotropy())
     const count = sts.length * 4
     const offsets = new Float32Array(count * 2)
     for (let i = 0; i < count; i++) {
@@ -725,6 +772,7 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       sts.forEach((s, i) => drawRoofCell(rCtx, (i % cols) * cellW, Math.floor(i / cols) * cellH, cellW, cellH, s.name, s.nameMr, ls.color))
       const rTexture = new THREE.CanvasTexture(rCanvas)
       rTexture.colorSpace = THREE.SRGBColorSpace
+      sharpen(rTexture, world.renderer.capabilities.getMaxAnisotropy())
       const rGeo = new THREE.PlaneGeometry(34, 10.6)
       // One instance per station, so each reads its own cell directly (the sign
       // boards above repeat every station four times and need their own mapping).
@@ -767,7 +815,7 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     head.translate(0, 0.92, 0)
     const personGeo = mergeGeometries([torso, head], false)
     if (personGeo === null) return
-    const perStation = 8
+    const perStation = 14
     ls.peopleMesh = new THREE.InstancedMesh(personGeo, new THREE.MeshStandardMaterial({ roughness: 0.8 }), ls.line.stations.length * perStation)
     ls.peopleMesh.castShadow = true
     ls.peopleMesh.frustumCulled = false
@@ -779,7 +827,9 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
         const seed = i * 31 + j
         const side = j % 2 === 0 ? 1 : -1
         const lateral = side * (3.2 + ((seed * 37) % 10) / 10 * 2.4)
-        const along = -18 + ((seed * 53) % 100) / 100 * 36
+        // The first four of each platform wait near the entrance ends, so a queue
+        // forms by the stairs instead of a scatter across the platform.
+        const along = j < 4 ? (j % 2 === 0 ? 1 : -1) * (13 + (j >> 1) * 3) : -18 + ((seed * 53) % 100) / 100 * 36
         const yaw = ((seed * 71) % 100) / 100 * Math.PI * 2
         ls.peopleWalk.push({
           station: i,
@@ -848,6 +898,59 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     world.scene.add(mesh)
   }
 
+  /**
+   * Street-level entrances at both ends of every at-grade platform: a flight of
+   * stairs, a lift shaft with its door and a line-coloured band, and a canopy.
+   * Elevated stations carry their stairs and lift in the station tower instead.
+   * One merged geometry per line, so the entrances cost a single draw call.
+   */
+  function buildEntrances(ls: LineScene): void {
+    const parts: THREE.BufferGeometry[] = []
+    const concrete = new THREE.Color('#c9c2b4')
+    for (const s of ls.line.stations) {
+      const h = heightAtKm(ls, s.km)
+      if (h > 1.2) continue
+      const tp = pointAtExtended(ls.poly, s.km * 1000)
+      const yaw = Math.atan2(tp.tx, tp.tz)
+      const top = h + PLATFORM_RISE
+      for (const end of [-1, 1]) {
+        const bx = s.x + tp.tx * end * 25
+        const bz = s.z + tp.tz * end * 25
+        for (let i = 0; i < 4; i++) {
+          const step = new THREE.BoxGeometry(3.4, 0.34, 1.3)
+          step.rotateY(yaw)
+          step.translate(bx + tp.tx * end * (4 + i * 1.2), top - 0.2 - i * 0.42, bz + tp.tz * end * (4 + i * 1.2))
+          parts.push(colorize(step, concrete))
+        }
+        const shaft = new THREE.BoxGeometry(2.2, 5.4, 2.2)
+        shaft.rotateY(yaw)
+        shaft.translate(bx + tp.tx * end * 11, 2.7, bz + tp.tz * end * 11)
+        parts.push(colorize(shaft, concrete))
+        const band = new THREE.BoxGeometry(2.3, 0.6, 2.3)
+        band.rotateY(yaw)
+        band.translate(bx + tp.tx * end * 11, 4.6, bz + tp.tz * end * 11)
+        parts.push(colorize(band, ls.color))
+        const door = new THREE.BoxGeometry(0.16, 2.3, 1.5)
+        door.rotateY(yaw)
+        door.translate(bx + tp.tx * end * 9.8, 1.15, bz + tp.tz * end * 9.8)
+        parts.push(colorize(door, new THREE.Color('#5c6168')))
+        const canopy = new THREE.BoxGeometry(2.6, 0.3, 7.4)
+        canopy.rotateY(yaw)
+        canopy.translate(bx + tp.tx * end * 6, top + 3.4, bz + tp.tz * end * 6)
+        parts.push(colorize(canopy, new THREE.Color('#d8d2c4')))
+      }
+    }
+    if (parts.length === 0) return
+    const geo = mergeGeometries(parts, false)
+    if (geo === null) return
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05 }))
+    mesh.castShadow = true
+    mesh.frustumCulled = false
+    mesh.name = 'entrances'
+    ls.meshes.push(mesh)
+    world.scene.add(mesh)
+  }
+
   /** Wayside signals on the viaduct between stations: mast plus a light head. */
   function buildSignals(ls: LineScene): void {
     const step = 160
@@ -885,11 +988,12 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
    * instanced, so the whole street costs a handful of draw calls.
    */
   const STREET_SPECS: { file: string; spots: { along: number; side: number }[] }[] = [
-    { file: 'bus', spots: [{ along: 34, side: 22 }] },
-    { file: 'auto-rickshaw', spots: [{ along: -26, side: 18 }, { along: -44, side: 18 }] },
-    { file: 'scooter', spots: [{ along: 12, side: -16 }, { along: 20, side: -19 }, { along: -10, side: -15 }] },
-    { file: 'fruit-cart', spots: [{ along: 8, side: -26 }] },
-    { file: 'orange-market-stall', spots: [{ along: -20, side: -24 }] },
+    { file: 'bus', spots: [{ along: 34, side: 22 }, { along: -40, side: 22 }] },
+    { file: 'auto-rickshaw', spots: [{ along: -26, side: 18 }, { along: -44, side: 18 }, { along: 16, side: 18 }] },
+    { file: 'scooter', spots: [{ along: 12, side: -16 }, { along: 20, side: -19 }, { along: -10, side: -15 }, { along: -2, side: -17 }] },
+    { file: 'fruit-cart', spots: [{ along: 8, side: -26 }, { along: -14, side: -27 }] },
+    { file: 'orange-market-stall', spots: [{ along: -20, side: -24 }, { along: 26, side: -25 }] },
+    { file: 'car', spots: [{ along: 46, side: 26 }, { along: -50, side: 26 }] },
   ]
 
   function buildStreetLife(ls: LineScene): void {
@@ -930,7 +1034,7 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
     head.translate(0, 0.92, 0)
     const crowdGeo = mergeGeometries([torso, head], false)
     if (crowdGeo === null) return
-    const crowd = new THREE.InstancedMesh(crowdGeo, new THREE.MeshStandardMaterial({ roughness: 0.8 }), sts.length * 4)
+    const crowd = new THREE.InstancedMesh(crowdGeo, new THREE.MeshStandardMaterial({ roughness: 0.8 }), sts.length * 10)
     crowd.frustumCulled = false
     let ci = 0
     for (const s of sts) {
@@ -947,6 +1051,22 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
         crowd.setMatrixAt(ci, tmpMatrix)
         crowd.setColorAt(ci, new THREE.Color(CLOTHES[seed % CLOTHES.length]))
         ci++
+      }
+      // People at both entrance stairs and lifts, so the entrances read busy.
+      for (const end of [-1, 1]) {
+        for (let j = 0; j < 3; j++) {
+          const seed = ci * 31
+          const along = end * (8 + ((seed * 17) % 100) / 100 * 8)
+          const side = 4 + ((seed * 23) % 10)
+          tmpMatrix.compose(
+            tmpVec.set(s.x + tp.tx * along + tp.tz * side, 0, s.z + tp.tz * along - tp.tx * side),
+            tmpQuat.setFromEuler(tmpEuler.set(0, ((seed * 7) % 100) / 100 * Math.PI * 2, 0)),
+            tmpScale,
+          )
+          crowd.setMatrixAt(ci, tmpMatrix)
+          crowd.setColorAt(ci, new THREE.Color(CLOTHES[seed % CLOTHES.length]))
+          ci++
+        }
       }
     }
     if (crowd.instanceColor !== null) crowd.instanceColor.needsUpdate = true
@@ -1076,12 +1196,15 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       // city: the lit windows are what makes a car legible from far away.
       if (ls.glowMesh !== null) { ls.glowMesh.count = ls.glowCount; ls.glowMesh.instanceMatrix.needsUpdate = true }
       if (ls.midGlowMesh !== null) { ls.midGlowMesh.count = ls.midGlowCount; ls.midGlowMesh.instanceMatrix.needsUpdate = true }
-      // The window band only glows at night: in daylight the glass already reads.
-      if (ls.bandMesh !== null) { ls.bandMesh.count = ls.bandCount; ls.bandMesh.instanceMatrix.needsUpdate = true; ls.bandMesh.visible = night }
+      // The window band stays lit in daylight too: lit windows are what makes a train
+      // stand out against the city from the opening view.
+      if (ls.bandMesh !== null) { ls.bandMesh.count = ls.bandCount; ls.bandMesh.instanceMatrix.needsUpdate = true }
       if (ls.lightsMesh !== null) ls.lightsMesh.visible = night
       if (ls.deckLightsMesh !== null) ls.deckLightsMesh.visible = night
       if (ls.nameBoardMat !== null) ls.nameBoardMat.emissiveIntensity = night ? 0.55 : 0.12
-      if (ls.roofNameMat !== null) ls.roofNameMat.emissiveIntensity = night ? 0.4 : 0.22
+      // At night the plate was a glowing slab that outshone the trains and washed
+      // out its own letters; a lower emissive keeps it legible, not neon.
+      if (ls.roofNameMat !== null) ls.roofNameMat.emissiveIntensity = night ? 0.15 : 0.22
       if (ls.roofNameMesh !== null) {
         // The plate stays on the roof; only its reading direction turns to the camera's side.
         ls.line.stations.forEach((s, i) => {
@@ -1177,6 +1300,7 @@ export function createTransitScene(world: World, data: MetroData, timetable: Tim
       buildNameBoards(ls)
       buildPeople(ls)
       buildBenches(ls)
+      buildEntrances(ls)
       buildSignals(ls)
       buildStreetLife(ls)
     }

@@ -31,6 +31,8 @@
   --c-on-accent: #ffffff;
   --c-focus: #c2410c;
   --c-ok: #14713a;
+  --c-pill-bg: rgba(255, 250, 242, 0.85);
+  --c-pill-ink: #6b4a30;
   --g-sunrise: linear-gradient(135deg, #ffb347, #ff7a18);
   --g-deep: linear-gradient(135deg, #c2410c, #7a2e0b);
   --g-peel: linear-gradient(180deg, #fff3e4, #ffd9ae);
@@ -56,6 +58,8 @@
     --c-accent-text: #ffc79a;
     --c-accent-line: #6b3a1e;
     --c-focus: #ff7a18;
+    --c-pill-bg: rgba(42, 18, 8, 0.88);
+    --c-pill-ink: #f0dcc6;
     --g-peel: linear-gradient(180deg, #33160b, #2a1208);
     --shadow-panel: 0 12px 32px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.4);
   }
@@ -75,6 +79,8 @@
   --c-accent-soft: #4a2010;
   --c-accent-text: #ffc79a;
   --c-accent-line: #6b3413;
+  --c-pill-bg: rgba(42, 18, 8, 0.88);
+  --c-pill-ink: #f0dcc6;
   --g-peel: linear-gradient(180deg, #33160b, #2a1208);
   --shadow-panel: 0 12px 32px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.4);
 }
@@ -302,6 +308,9 @@ input[type="checkbox"] { accent-color: var(--c-accent); }
 /* ---------- bottom sheet on phones ---------- */
 
 @media (max-width: 767px) {
+  /* the folded sheet shows the fare row (58px) plus the whole tab row (75px) plus the
+     8px and safe area under the labels, so the tabs are never cut at the screen edge */
+  :root { --sheet-peek: calc(133px + env(safe-area-inset-bottom)); }
   .ui-panel {
     left: 0;
     right: 0;
@@ -314,6 +323,8 @@ input[type="checkbox"] { accent-color: var(--c-accent); }
     transform: translateY(calc(100% - var(--sheet-peek)));
     transition: transform 240ms cubic-bezier(0.2, 0.7, 0.2, 1);
   }
+  /* higher specificity than the global .ui-tabs rules, so the safe area always applies */
+  .ui-panel .ui-tabs { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
   .ui-panel.expanded { transform: translateY(0); }
   .ui-rail { display: none; }
   .ui-toprow { top: 8px; right: 8px; left: 8px; justify-content: space-between; flex-wrap: wrap; }
@@ -332,6 +343,8 @@ input[type="checkbox"] { accent-color: var(--c-accent); }
   .ui-btn, .ui-primary, .ui-skip, .ui-fold, .ui-row { min-height: 44px; }
   .ui-scroll label { min-height: 44px; display: flex; align-items: center; }
   .ui-scroll label input[type="checkbox"] { width: 20px; height: 20px; }
+  /* text fields and the departure-time field are tap targets too: 44 px on a phone */
+  .ui-scroll .ui-input { min-height: 44px; }
 }
 
 /* On phones the folded sheet is one clear row: the fare line itself is the button that
@@ -409,8 +422,8 @@ input[type="checkbox"] { accent-color: var(--c-accent); }
 }
 .ui-loadline span {
   font-size: 11px;
-  color: #6b4a30;
-  background: rgba(255, 250, 242, 0.85);
+  color: var(--c-pill-ink);
+  background: var(--c-pill-bg);
   border: 1px solid var(--c-border);
   border-top: none;
   border-radius: 0 0 10px 10px;

@@ -37,6 +37,12 @@ export function disposeTreeKit(): void {
   kit = null
 }
 
+/** Deterministic per-tree hash in [0, 1), so every tree keeps its own shape every frame. */
+function treeHash(n: number): number {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453
+  return x - Math.floor(x)
+}
+
 /** Builds the instanced trunk + canopy meshes for one tree pack. */
 export function makeTreeMeshes(inst: TreeInstances): { group: THREE.Group; trunk: THREE.InstancedMesh; canopy: THREE.InstancedMesh } {
   const k = treeKit()
@@ -49,13 +55,26 @@ export function makeTreeMeshes(inst: TreeInstances): { group: THREE.Group; trunk
   const m = new THREE.Matrix4()
   const pos = new THREE.Vector3()
   const quat = new THREE.Quaternion()
+  const tilt = new THREE.Quaternion()
   const scl = new THREE.Vector3()
   const axis = new THREE.Vector3(0, 1, 0)
+  const tiltAxis = new THREE.Vector3()
   const color = new THREE.Color()
   for (let i = 0; i < inst.count; i++) {
     pos.set(inst.px[i], 0, inst.pz[i])
     quat.setFromAxisAngle(axis, inst.ry[i])
-    scl.setScalar(inst.sc[i])
+    // No two canopies share a shape: each tree gets its own width/height ratio and a small
+    // lean, so a lined street of trees stops reading as one cloned ball repeated.
+    const h1 = treeHash(i * 3 + 1)
+    const h2 = treeHash(i * 3 + 2)
+    const h3 = treeHash(i * 3 + 3)
+    const s = inst.sc[i]
+    scl.set(s * (0.86 + h1 * 0.3), s * (0.82 + h2 * 0.46), s * (0.86 + h3 * 0.3))
+    tiltAxis.set(h2 - 0.5, 0, h3 - 0.5)
+    if (tiltAxis.lengthSq() < 1e-6) tiltAxis.set(1, 0, 0)
+    tiltAxis.normalize()
+    tilt.setFromAxisAngle(tiltAxis, (h1 - 0.5) * 0.14)
+    quat.multiply(tilt)
     m.compose(pos, quat, scl)
     trunk.setMatrixAt(i, m)
     canopy.setMatrixAt(i, m)

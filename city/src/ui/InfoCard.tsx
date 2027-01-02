@@ -29,7 +29,7 @@ export function InfoCard({ picked, onClose, onFly, onFares }: Props) {
         </button>
       </div>
       {picked.lines.length > 0 && (
-        <ul style={{ margin: '6px 0 0', padding: '0 0 0 16px', fontSize: 13, color: '#57504a' }}>
+        <ul style={{ margin: '6px 0 0', padding: '0 0 0 16px', fontSize: 13, color: 'var(--c-ink-soft)' }}>
           {picked.lines.map((line, i) => (
             <li key={i}>{line}</li>
           ))}
